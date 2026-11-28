@@ -82,8 +82,15 @@ const v1 = await S(() => window.__sessiz.villagePlanets())
 if (v1.some((v) => v.native !== 'gariban' && v.village !== 'cherub' && v.village !== 'ice')) errors.push('a race village appeared after the dark forest')
 await S(() => window.__sessiz.setDarkForest(false))
 
-// 5) Yörüngede Ağa: yüzeyde durur, taşı oradan atar.
-await S(() => window.__sessiz.flyTo('ay', 60))
+// 5) Kalıcı yerliler: inip kalkınca yerlerinden devam ederler; gemiyle alçaktan geçince Ağa yerden taş atar.
+await S(() => window.__sessiz.landOnId('ay'))
+await page.waitForTimeout(300)
+const lp0 = (await S(() => window.__sessiz.localsDebug())).length
+await S(() => window.__sessiz.toShip())
+await S(() => window.__sessiz.board())
+const lp1 = (await S(() => window.__sessiz.localsDebug())).length
+console.log('locals on foot / in ship', lp0, lp1)
+if (!lp0 || lp1 !== lp0) errors.push(`natives did not persist after boarding (${lp0} → ${lp1})`)
 let ag = []
 let stones = 0
 for (let i = 0; i < 10; i++) {
@@ -95,6 +102,16 @@ console.log('orbit agas', JSON.stringify(ag), 'stones', stones)
 if (!ag.length) errors.push('no Ağa standing on the surface below the ship')
 if (ag.some((a) => Math.abs(a.alt) > 1.5)) errors.push('orbit Ağa is not on the surface')
 if (!stones) errors.push('orbit Ağa threw no stones')
+// Füze yere düşünce patlar ve yer alev alır.
+await S(() => window.__sessiz.fireDown('rocket'))
+let fires = 0
+for (let i = 0; i < 10 && !fires; i++) {
+  await S(() => window.__sessiz.stepWorld(10))
+  fires = await S(() => window.__sessiz.firesN())
+}
+if (!fires) errors.push('rocket did not explode on the ground')
+// Başka ırkın üssü: askerler gemiden de görünür, indiğinde aynı yerlerindedir.
+
 
 // 6) Hava savunma eğitimi: önce zararsız hedefler gemiyle vurulur, sonra taret kurulur, sonra taret akıncıları düşürür.
 await S(() => window.__sessiz.landOnId('dunya'))
@@ -170,7 +187,26 @@ if (!target) errors.push('no proxima colony')
 else {
   await S(() => window.__sessiz.warWith('proxima'))
   await S(() => window.__sessiz.setSilent(false))
+  // Konuşma diyaloğu ya da karanlık orman sinematiği açıksa kapat (o sırada dünya bekler).
+  await S(() => window.__sessiz.noTalk(true))
+  if (await S(() => window.__sessiz.encounterOpen())) await S(() => window.__sessiz.encounterPick('flee'))
+  for (let i = 0; i < 10 && (await S(() => window.__sessiz.cineOn())); i++) {
+    await S(() => window.__sessiz.cineSkip())
+    await S(() => window.__sessiz.stepWorld(2))
+  }
+  await S(() => window.__sessiz.setSilent(false))
+  await S(() => window.__sessiz.wipe())
+  await S(() => window.__sessiz.clearFleetsNow())
+  await S((id) => window.__sessiz.flyTo(id, 90), target.id)
+  await S(() => window.__sessiz.stepWorld(30))
+  const g0 = await S(() => window.__sessiz.unitsDbg())
+  console.log('garrison from the ship', g0.n, g0.shipGround, JSON.stringify(await S(() => ({ m: window.__sessiz.mode, l: window.__sessiz.snap().layer, enc: window.__sessiz.encounterOpen(), read: window.__sessiz.readingOpen(), brief: window.__sessiz.briefingOn(), cine: window.__sessiz.cineOn() }))))
+  if (!(g0.n >= 1) || g0.shipGround !== target.id) errors.push(`enemy garrison not alive while flying over (${JSON.stringify(g0)})`)
   await S((id) => window.__sessiz.landOnId(id), target.id)
+  const g1 = await S(() => window.__sessiz.unitsDbg())
+  const same = g0.pos.length && g1.pos.length && Math.hypot(g0.pos[0][0] - g1.pos[0][0], g0.pos[0][1] - g1.pos[0][1], g0.pos[0][2] - g1.pos[0][2]) < 8
+  if (!same) errors.push(`garrison moved on landing (${JSON.stringify(g0.pos[0])} → ${JSON.stringify(g1.pos[0])})`)
+  await S(() => window.__sessiz.setSilent(false))
   await S(() => window.__sessiz.strafeNow())
   await S(() => window.__sessiz.stepGround(60 * 3))
   const w = await S(() => window.__sessiz.wing())
