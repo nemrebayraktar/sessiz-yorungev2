@@ -44,10 +44,11 @@ const s1 = await S(() => window.__sessiz.snap())
 if (!s1.shipReady) errors.push('ship not ready at the fly step')
 if (!(await vis('#speed'))) errors.push('speed not revealed at the fly step')
 
-// 2) Katalog/hikâye kartı açıkken dünya bekler; Enter kapatır.
+// 2) Katalog/hikâye kartı açıkken dünya bekler; Enter kapatır. Katalogda ırkın görüntüsü çıkar.
 await S(() => window.__sessiz.showStoryNow())
 await page.waitForTimeout(200)
 if (!(await S(() => window.__sessiz.readingOpen()))) errors.push('story card did not count as reading')
+if (!(await S(() => window.__sessiz.storyShot()))) errors.push('no picture in the catalog card')
 const t0 = await S(() => window.__sessiz.snap().properTime ?? 0)
 await page.waitForTimeout(900)
 await page.keyboard.press('Enter')
@@ -102,6 +103,22 @@ console.log('orbit agas', JSON.stringify(ag), 'stones', stones)
 if (!ag.length) errors.push('no Ağa standing on the surface below the ship')
 if (ag.some((a) => Math.abs(a.alt) > 1.5)) errors.push('orbit Ağa is not on the surface')
 if (!stones) errors.push('orbit Ağa threw no stones')
+// Gemiden lazerle de vurulurlar ve parlama söner (bembeyaz kalmaz); alçaktaki gemiye zıplayıp vururlar.
+const ls = await S(() => window.__sessiz.nativeShot('ay'))
+const ls2 = await S(() => window.__sessiz.nativeShot('ay'))
+console.log('laser on natives', JSON.stringify(ls), JSON.stringify(ls2))
+if (!ls || !(ls2.after < ls.before)) errors.push(`ship laser did not hurt natives (${JSON.stringify([ls, ls2])})`)
+for (let i = 0; i < 20 && (await S(() => window.__sessiz.flashLive())) > 0; i++) await page.waitForTimeout(300)
+if ((await S(() => window.__sessiz.flashLive())) > 0) errors.push('hit flash stuck on natives in the ship')
+await S(() => window.__sessiz.hoverLocal(5))
+const hj0 = await S(() => window.__sessiz.snap().hull + window.__sessiz.snap().shield)
+for (let i = 0; i < 8; i++) {
+  await S(() => window.__sessiz.hoverLocal(5))
+  await S(() => window.__sessiz.stepWorld(20))
+}
+const hj1 = await S(() => window.__sessiz.snap().hull + window.__sessiz.snap().shield)
+console.log('low ship hit by jumping natives', hj0, '->', hj1)
+if (!(hj1 < hj0)) errors.push('natives did not jump at the low ship')
 // Füze yere düşünce patlar ve yer alev alır.
 await S(() => window.__sessiz.fireDown('rocket'))
 let fires = 0
@@ -177,6 +194,18 @@ console.log('encounter', enc, JSON.stringify(intro).slice(0, 160))
 if (!enc) errors.push('no encounter with the Mars fleet')
 else if (!intro.shown || !/Katalog/.test(intro.text)) errors.push('no race catalog on the first encounter')
 if (!(await S(() => window.__sessiz.raceSeen())).includes('mars')) errors.push('race not marked as seen')
+if (!(await S(() => window.__sessiz.encShot()))) errors.push('no race picture in the encounter catalog')
+// İki ırkın filosu birbirine girer; biri gemi kaybeder.
+await S(() => window.__sessiz.encounterPick('flee'))
+await S(() => window.__sessiz.clearFleetsNow())
+await S(() => window.__sessiz.duelTest('gliese', 'alpha'))
+const dc0 = await S(() => window.__sessiz.fleetCounts('gliese', 'alpha'))
+for (let i = 0; i < 12; i++) await S(() => window.__sessiz.stepWorld(60))
+const dc1 = await S(() => window.__sessiz.fleetCounts('gliese', 'alpha'))
+console.log('fleet duel', dc0, '->', dc1)
+const sum = (l) => l.reduce((n, x) => n + Number(x.split(':')[1]), 0)
+if (!(sum(dc1) < sum(dc0))) errors.push(`rival fleets did not fight (${dc0} → ${dc1})`)
+await S(() => window.__sessiz.clearFleetsNow())
 await S(() => window.__sessiz.encounterPick('flee'))
 
 // 9) Düşman üssünün savunma kanadı: tepende döner, dalış yapar; kalkınca uzay savaşına döner.

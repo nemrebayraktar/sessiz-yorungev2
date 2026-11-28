@@ -180,7 +180,7 @@ export const QUESTS: QuestText[] = [
     id: 'walk',
     chapter: 'Bölüm 1 · Evin',
     title: 'Evini tanı',
-    story: 'Burası senin evin: türünün ilk üssü, ortada parlayan yapı çekirdek. Yürü, etrafına bak; dağlar, yataklar ve halkın burada.',
+    story: 'Burası senin evin: türünün ilk üssü, ortada parlayan yapı çekirdek. Yürü, etrafına bak; dağlar, yataklar ve halkın burada. Sol alttaki Can senin canın: yaralanırsan kendiliğinden biraz dolar, üssünün çekirdeğine yakınken tam dolar. Geminin gövdesi ayrıdır.',
     hint: 'WASD ile yürü (Boşluk zıpla, fare ile bak; yukarı bakıp gökyüzünü görebilirsin).',
     touch: 'Joystick ile yürü. Ekranı sürükleyerek etrafına bak.',
   },
@@ -301,7 +301,7 @@ export const QUESTS: QuestText[] = [
     chapter: 'Bölüm 3 · Kendi sistemin',
     title: 'Gemine parça tak',
     story: 'Gemi düz güçlenmez: her kademede iki parçadan birini seçersin. En güzel ve en güçlü parçalar türüne özel efsane parçalar.',
-    hint: 'Gemine yürü ve U tuşuna bas: bir yuva seç (1–5) ve iki parçadan birini tak.',
+    hint: 'Gemine yürü ve U tuşuna bas: bir yuva seç (1–5) ve iki parçadan birini tak. Gövde hasarlıysa aynı ekranda R ile onar.',
     touch: 'Gemine yürü, Geliştir: bir yuva seç ve iki parçadan birini tak.',
   },
   {

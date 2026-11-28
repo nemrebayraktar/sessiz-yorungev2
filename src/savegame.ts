@@ -42,6 +42,8 @@ export type SavedGame = {
   aga?: [string, number][]
   /** Irkların kendi aralarındaki ittifaklar ('a|b'). */
   pacts?: string[]
+  /** Irkların biriktirdiği kaynak. */
+  stock?: Record<string, number>
   razed: [string, number][]
   nativesLeft: [string, number][]
   mined: [string, number][]

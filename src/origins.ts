@@ -512,9 +512,8 @@ export const UNIVERSES: Record<UniId, UniverseDef> = {
     0.00035,
     [
       // Galaksinin kalbi: dev kara delik. Kapkara olay ufku 1.400 birim (gezegenlerden, yıldızlardan kat kat büyük);
-      // eşikler ve ikinci delik ufkun, ışık halkasının ve ölüm sınırının epey dışında durur. Çekim ufkun karesiyle ölçeklenir.
+      // eşikler ufkun, ışık halkasının ve ölüm sınırının epey dışında durur. Çekim ufkun karesiyle ölçeklenir.
       { kind: 'hole', x: 0, y: 0, z: 0, rs: 1400, gm: 27000000, curve: 1.6 },
-      { kind: 'hole', x: 1480, y: 590, z: 300, rs: 10, gm: 26000, curve: 2.05 },
       { kind: 'worm', x: -1267, y: 119, z: 540, rs: 0, gm: 0, curve: 1, to: 'kizil' },
       { kind: 'worm', x: 664, y: -121, z: -1274, rs: 0, gm: 0, curve: 1, to: 'gunes' },
       { kind: 'worm', x: 641, y: -772, z: 1115, rs: 0, gm: 0, curve: 1, to: 'marskol' },

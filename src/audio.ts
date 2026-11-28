@@ -93,6 +93,7 @@ export class AudioBus {
   private sampleAt = new Map<string, number>()
   /** Test için: kaç kez çalındı. */
   sampleCount = new Map<string, number>()
+  private pending = new Map<string, { gain: number; at: number }>()
   preload(...names: string[]) {
     this.ensure()
     const ctx = this.ctx
@@ -103,7 +104,13 @@ export class AudioBus {
       fetch(`sfx/${name}.mp3`)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
         .then((a) => ctx.decodeAudioData(a))
-        .then((buf) => this.samples.set(name, buf))
+        .then((buf) => {
+          this.samples.set(name, buf)
+          // Yüklenirken istenen ses kaybolmasın (ör. Ağa'nın yarı can çığlığı ilk kez): yüklenince çalınır.
+          const want = this.pending.get(name)
+          this.pending.delete(name)
+          if (want && ctx.currentTime - want.at < 2.5) this.sample(name, want.gain)
+        })
         .catch(() => this.samples.set(name, 'fail'))
     }
   }
@@ -115,11 +122,12 @@ export class AudioBus {
     const ctx = this.ctx
     if (!ctx || !this.master || this.volume <= 0.001) return
     const buf = this.samples.get(name)
-    if (!buf) {
-      this.preload(name)
+    if (!buf || buf === 'loading') {
+      this.pending.set(name, { gain, at: ctx.currentTime })
+      if (!buf) this.preload(name)
       return
     }
-    if (buf === 'loading' || buf === 'fail') return
+    if (buf === 'fail') return
     const now = ctx.currentTime
     if (gap > 0 && now - (this.sampleAt.get(name) ?? -99) < gap) return
     this.sampleAt.set(name, now)
@@ -131,6 +139,53 @@ export class AudioBus {
     src.connect(g)
     g.connect(this.master)
     src.start()
+  }
+
+  /* ---------- Döngülü parçalar (Avlu teması, kara delik sesi) ----------
+     Her parça kendi kazanç düğümüyle sürekli döner; ses `setLoop` ile yumuşakça açılıp kısılır (0 = sessiz).
+     Müzik ayarı kapalıysa tema da susar; kara delik sesi efekt sayılır. */
+  private loops = new Map<string, { gain: GainNode; src: AudioBufferSourceNode | null; music: boolean }>()
+  setLoop(name: string, level: number, music = false, fade = 0.8) {
+    if (this.failed) return
+    const ctx = this.ctx
+    if (!ctx || !this.master) return
+    let lp = this.loops.get(name)
+    const want = music && !this.musicOn ? 0 : Math.max(0, level)
+    if (!lp) {
+      if (want <= 0.001) return
+      const gain = ctx.createGain()
+      gain.gain.value = 0
+      gain.connect(this.master)
+      lp = { gain, src: null, music }
+      this.loops.set(name, lp)
+    }
+    if (!lp.src) {
+      const buf = this.samples.get(name)
+      if (!buf) {
+        this.preload(name)
+        return
+      }
+      if (buf === 'loading' || buf === 'fail') return
+      if (want <= 0.001) return
+      const src = ctx.createBufferSource()
+      src.buffer = buf
+      src.loop = true
+      src.connect(lp.gain)
+      src.start()
+      lp.src = src
+    }
+    lp.gain.gain.setTargetAtTime(want, ctx.currentTime, fade)
+  }
+  /** Döngünün şu anki hedef sesi (test). */
+  loopLevel(name: string) {
+    return this.loops.get(name)?.gain.gain.value ?? 0
+  }
+  /** Üretilen sistem müziğini kıs (0–1): Avlu'da tema çalarken arka planda kalsın. */
+  musicDuck = 1
+  setMusicDuck(k: number) {
+    if (Math.abs(k - this.musicDuck) < 0.02) return
+    this.musicDuck = k
+    this.music?.setVolume(k)
   }
 
   setMusicTheme(id: string) {
@@ -147,7 +202,7 @@ export class AudioBus {
     this.musicOn = on
     if (this.music) {
       this.music.enabled = on
-      this.music.setVolume(1)
+      this.music.setVolume(this.musicDuck)
     }
   }
 

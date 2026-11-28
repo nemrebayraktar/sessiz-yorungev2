@@ -43,6 +43,11 @@ export class RigFlash {
     }
   }
 
+  /** Parlayan gövde sayısı (test). */
+  liveCount() {
+    return this.items.size
+  }
+
   update(dt: number) {
     for (const [root, item] of this.items) {
       item.t -= dt

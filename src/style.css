@@ -1051,3 +1051,11 @@ body.scan-on #planet-card { display: none; }
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* Yayayken: üst çubuk karakterin canı; geminin kalkanı gizli. */
+body.foot-hud .bars .shield-row,
+body.foot-hud .bars .track.shield {
+  display: none;
+}
+.up-repair { margin: 6px 0 10px; }
+.up-repair button { width: 100%; }

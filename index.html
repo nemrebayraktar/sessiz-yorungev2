@@ -136,9 +136,9 @@
 
         <footer class="bottom">
           <div class="bars">
-            <label>Gövde <b id="hull-num">100</b></label>
+            <label><span id="hull-lbl">Gövde</span> <b id="hull-num">100</b></label>
             <div class="track hull"><i id="hull-fill"></i></div>
-            <label>Kalkan <b id="shield-num">50</b></label>
+            <label class="shield-row">Kalkan <b id="shield-num">50</b></label>
             <div class="track shield"><i id="shield-fill"></i></div>
           </div>
           <div id="vis">
@@ -228,7 +228,7 @@
           </section>
           <section id="map-sys" class="map-pane">
             <h3 class="guide-h" id="sys-title">Bu sistem</h3>
-            <canvas id="sys-map" width="1040" height="460" aria-label="Bu sistemin haritası: bir gezegene dokun, GPS oraya götürsün"></canvas>
+            <canvas id="sys-map" width="1040" height="640" aria-label="Bu sistemin haritası: bir gezegene dokun, GPS oraya götürsün"></canvas>
             <div id="map-list"></div>
           </section>
           <section id="map-net" class="map-pane">
@@ -363,6 +363,7 @@
       <div id="story" class="overlay hidden">
         <div class="panel wide scroll story-panel">
           <p id="story-eyebrow" class="eyebrow">Hikâye</p>
+          <canvas id="story-shot" class="enc-canvas hidden" width="520" height="300"></canvas>
           <div id="story-body"></div>
           <button id="story-go" class="primary" type="button">Yola çık</button>
         </div>
@@ -400,7 +401,7 @@
           <p class="enc-line">“<span id="enc-line"></span>”</p>
           <p class="fine"><span id="enc-stance"></span> · <span id="enc-power"></span></p>
           <div id="enc-intro" class="enc-intro hidden"></div>
-          <canvas id="enc-canvas" class="enc-canvas hidden" width="520" height="300"></canvas>
+          <canvas id="enc-shot" class="enc-canvas hidden" width="520" height="300"></canvas>
           <div id="enc-choices" class="enc-grid">
             <button id="enc-peace" type="button">Barış teklif et</button>
             <button id="enc-trade" type="button">Ticaret yap</button>
