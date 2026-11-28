@@ -126,13 +126,14 @@ export const SYSTEM_LORE: Partial<Record<UniId, string>> = {
   soluk: 'Soluk Derin: galaksinin unutulmuş, loş köşesi. En yaşlı türlere giden yol buradan geçer.',
 }
 
-export function planetLore(def: PlanetDef, owner?: string): string {
+export function planetLore(def: PlanetDef, owner?: string, villages = true): string {
   const named = NAMED_LORE[def.id]
   if (def.lore) return def.lore
   const parts: string[] = []
   if (named) parts.push(named)
   else parts.push(KIND_LORE[def.kind] ?? '')
-  if (def.village) parts.push(VILLAGE_LORE[def.village])
+  if (def.village && (villages || def.home || def.village === 'cherub' || def.village === 'ice')) parts.push(VILLAGE_LORE[def.village])
+  else if (def.village) parts.push('Burada Garibanlar yaşıyor. Irklar bu dünyayı ancak koloni kurarak alabilir.')
   else if (!named && def.landable !== false) parts.push('Burada yalnız yabani yerliler var. Kendi türlerinden başkasını tanımazlar.')
   if (owner) parts.push(`Şu an ${owner} burada üs tutuyor.`)
   return parts.filter(Boolean).join(' ')
@@ -196,7 +197,7 @@ export const QUESTS: QuestText[] = [
     chapter: 'Bölüm 1 · Evin',
     title: 'Üssünü güçlendir',
     story: 'Çekirdeğin yanında üssü büyütürsün. Taret (enerji + 2 maden) üssü korur; yükseltme (B) nüfus, kışla ve atölye açar.',
-    hint: 'Çekirdeğin yanında T: kara tareti, B: üssü yükselt.',
+    hint: 'Çekirdeğin yanında T: kara tareti kur. B: üssü yükselt (yerde B üs işidir; gemide B kaçınma taklasıdır).',
     touch: 'Çekirdeğin yanında Taret ya da Üs düğmesi.',
   },
   {
@@ -212,7 +213,7 @@ export const QUESTS: QuestText[] = [
     chapter: 'Bölüm 2 · Ay ve ötesi',
     title: 'Gemine bin ve {target}\'a uç',
     story: 'Ekibin gemine biniyor. Komşu gezegeni Garibanlar tutuyor: uzay çöpçüleri, minik ve iri gözlü; her sistemin boş gezegenlerinde yaşarlar. Kendi sistemini onlardan alarak başlayacaksın.',
-    hint: 'Gemine yürü, L ile bin. W ile ilerle, fareyle yön ver; ◆ işaretini izle.',
+    hint: 'Gemine yürü, L ile bin. W ile ilerle, fareyle yön ver; Q / E ile gemiyi sola / sağa yatır (dönüşü keskinleştirir). ◆ işaretini izle.',
     touch: 'Gemine yürü, Bin. Joystick ile uç; ◆ işaretini izle.',
   },
   {
@@ -260,7 +261,7 @@ export const QUESTS: QuestText[] = [
     chapter: 'Bölüm 3 · Kendi sistemin',
     title: '{target} yörüngesini temizle',
     story: 'İkinci gezegenin yörüngesinde Garibanların hurda gemileri dolaşıyor. Bu sefer gemiyle, havadan temizle.',
-    hint: '◆ gezegene uç; yaklaşınca savaş başlar. Sol tık ateş, Tab hedef seç, B kaç.',
+    hint: '◆ gezegene uç; yaklaşınca savaş başlar. Sol tık ateş, Tab hedef seç, F kilitlen. B: kaçınma taklası (gemi yana fırlar, mermiden kurtulursun).',
     touch: '◆ gezegene uç; Ateş düğmesiyle hurda gemileri düşür.',
   },
   {
@@ -291,9 +292,9 @@ export const QUESTS: QuestText[] = [
     id: 'airdef',
     chapter: 'Bölüm 3 · Kendi sistemin',
     title: 'Hava saldırısını püskürt',
-    story: 'İki tür taret var. Kara tareti (T) yerdeki saldırganı vurur; hava savunma tareti (Shift+T) gezegene yaklaşan gemileri. Şimdi düşman akıncıları üssünü yukarıdan bombalamaya geliyor.',
-    hint: 'Çekirdeğin yanında Shift+T ile hava savunma tareti kur. Akıncılar gelince taretin vurur; istersen gemine binip F ile sen de kapış.',
-    touch: 'Çekirdeğin yanında Taret düğmesi (önce hava savunma kurar). Akıncılar gelince taretin vurur; istersen gemine bin ve kapış.',
+    story: 'Gökten gelen tehlikeye iki cevabın var: gemin ve hava savunma taretin. Önce üssünün üstünde süzülen iki eğitim hedefini gemiyle vur (ateş etmezler). Sonra çekirdeğin yanına hava savunma tareti (Shift+T) kur; ardından gelen gerçek akıncıları taretin nasıl düşürdüğünü izle. Kara tareti (T) ise yerdeki saldırganı vurur.',
+    hint: '1) Gemine bin (L), üssün üstündeki iki hedefe yaklaş, sol tıkla vur. 2) Üsse in, çekirdeğin yanında Shift+T. 3) Yukarı bak: taretin akıncıları düşürür.',
+    touch: '1) Gemine bin, üssün üstündeki iki hedefi Ateş ile vur. 2) Üsse in, Taret düğmesi (önce hava savunma kurar). 3) Taretin akıncıları düşürmesini izle.',
   },
   {
     id: 'upgrade',

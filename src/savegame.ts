@@ -50,7 +50,7 @@ export type SavedGame = {
   squad: { kind: string; hull: number; hullMax: number }[]
   stranded: { planetId: string; universe: string; dir: V3; crew: { kind: string; hull: number; hullMax: number }[] }[]
   lastTalk: Record<string, number>
-  flags?: { tour?: boolean; avlu?: boolean; df?: boolean; gariban?: boolean }
+  flags?: { tour?: boolean; avlu?: boolean; df?: boolean; gariban?: boolean; seen?: string[] }
 }
 
 export function readGame(): SavedGame | null {

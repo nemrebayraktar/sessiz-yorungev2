@@ -187,6 +187,11 @@ export class Tracers {
       t.mesh.visible = false
     }
   }
+
+  /** Görünür iz sayısı (test). */
+  live() {
+    return this.pool.filter((t) => t.mesh.visible).length
+  }
 }
 
 /* Yumruk savurması: oyuncunun önünde kısa süre beliren parlak yay. */

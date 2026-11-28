@@ -338,3 +338,18 @@ Yaya modunda (`layer: 'foot'`) çalışır; mantık `game.ts` içinde "Üs savun
 - **Seçim ekranı:** bilgi kısmı kayar, düğmeler hep aynı yerde; İkisi / Karakter / Gemi inceleme; sürükle: çevir ve eğ.
 - **Üssü terk et düzeltmesi:** önce üs kalkar, sonra herkes biner (görünmeyen halk da gelir), sığmayanlar gezegende bekler.
 - Test: `scripts/e2e-v23.mjs`.
+
+## Aşama 23 (v20: sade başlangıç, iki aşamalı hava eğitimi, savunma kanadı, ırk kataloğu)
+- **Sade başlangıç:** rehber açıkken HUD parçaları öğretildikleri adımda belirir (`applyReveal`, `.tut-hide`): başta yalnız can, kalkan, saat ve görev. Kaynak → `mine`, enerji ve üs paneli → `fortify`, hız/uzaklık/radar/silah/sistem adı → `fly`, yetenek → `clear`, karakol rozeti → `outpost`, görünürlük → `silent`, skor → `orbit`, zaman oranı ve Harita → `gate`, Diplomasi → `meet`. Komuta şeridi: ekip emirleri `clear`, üs dizilimi `order` adımında. Yerdeki ipucu satırı da B/T/K/L/U'yu sırası gelince yazar. Dokunmatik düğmeler hep açık.
+- **Gemi sonradan çıkar:** `shipReady()` = `tutorialAt('fly')`. Öncesinde gemi görünmez, ⌂ işareti yok, binilemez; "Gemine bin" adımında ışıkla belirir ("Gemin hazır").
+- **İpuçları:** ilk kalkışta Q/E (yatır), Shift (hız), B (kaçınma taklası); ilk çatışmada B/Tab/F. Görev metinleri de Q/E ve iki B'yi (yerde üs, gemide takla) anlatır.
+- **Okurken dünya durur:** oyun içindeki hikâye/katalog kartı ve günlük açıkken dünya bekler (`readingOpen`); Enter/Boşluk/Esc kapatır; imleç serbest kalınca duraklatma menüsü açılmaz.
+- **Atış izleri:** `Tracers.update` artık her karede (gemide de) çalışır; eskiden yalnız yerdeyken sönüyordu.
+- **"Herkes kalsın, yalnız kalk":** kimseyi seçmeden hemen kalkar.
+- **Hava savunma eğitimi (`airdef`, `airStage`):** 0) üssün üstünde iki zararsız eğitim hedefi (`drone`: bombalamaz, savaşta ateş etmez, hava savunma vurmaz); gemiyle vurulur (`droneKills` 2; kaçılırsa yeniden belirir). 1) hava savunma tareti kur. 2) 6 sn sonra gerçek akıncılar gelir, taret düşürür → görev biter.
+- **Yörüngede Ağa:** Ağalar yüzeyde iri ve görünür durur (`orbitAgas`, gezegenle döner, gemiye dönük); taşı elinden atar, yalnız gemi ufkunun üstündeyse; atışta kol savurur. Yakın mesafe 420.
+- **Irk kataloğu:** bir ırkla ilk yüz yüze karşılaşmada (taramayla adını öğrenmiş olsan da) diyalogda katalog kutusu; ırkın üssüne ilk inişte tam kart (`raceCatalog`, `raceSeen`, kayıtta `flags.seen`).
+- **Savunma kanadı (`strafe`):** düşman üssünde yayayken üssün savunma gemileri (seviye + hava savunması, en çok 3) ve 420 birim içindeki aynı ırk devriyeleri havalanır, tepende döner ve sırayla dalışa geçip tarar (dalışın dibinde üç salvo). Gemine binince kalanlar uzayda seni kovalayan bir filo olur (`strafeToFleet`); kalkan gemiler 120 sn sonra yenilenir (`wingLeft`). Sessizken gelmezler.
+- **Herkes kendi evinden başlar:** başka ırkların hareketsiz "köyleri" kaldırıldı: ev gezegeni dışındaki ırk köyleri hep Garibanlarındır (Tombiş ve buz yerlileri aynen). Bir ırk başka gezegende ancak gerçekten koloni kurarak bulunur: karanlık ormana dek yalnız kendi sisteminde, delikler açılınca solucan deliklerinden işgal ederek.
+- **Modeller:** insan gemisinin gövdesi ters duruyordu (burun açık boru gibiydi) → ince uç öne. Astronotun alnındaki altın vizör şeridi kaldırıldı. Paytak yürüyen türlerin (Deniz, Kızıl) bacakları içe dönüp çapraz duruyordu → hafif dışa açık; Garibanlar aynen. Seçim ekranında gemi görünümü 1,1 kat.
+- Test: `scripts/e2e-v24.mjs`.

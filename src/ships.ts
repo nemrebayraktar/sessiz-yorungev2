@@ -164,9 +164,9 @@ function earthShip(st: ShipStyle) {
   // Gövde: uzun lathe + üst sırt + alt karın.
   const pts = [0.02, 0.2, 0.38, 0.48, 0.52, 0.5, 0.44, 0.34].map((r, i) => new Vector2(r, -2.6 + i * 0.68))
   const body = new Mesh(new LatheGeometry(pts, 24), hull)
-  body.rotation.x = -Math.PI / 2
-  body.rotation.z = Math.PI
-  body.scale.set(1, 0.7, 1)
+  // İnce uç öne (−z) bakar: eskiden ters duruyordu ve burun açık bir boru gibi görünüyordu.
+  body.rotation.x = Math.PI / 2
+  body.scale.set(1, 1, 0.7)
   const spine = new Mesh(new BoxGeometry(0.34, 0.18, 2.6), panel)
   spine.position.set(0, 0.34, 0.35)
   const belly = new Mesh(new BoxGeometry(0.62, 0.16, 2.4), dark)

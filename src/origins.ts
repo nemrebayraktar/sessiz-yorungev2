@@ -455,7 +455,7 @@ const SOLAR: SolarBody[] = [
   ['venus', 'Venüs', 40, 0xe6d2a2, -100, { gravity: 16, jump: 7, glide: 0.9, move: 0.75 }],
   ['dunya', 'Dünya', 130, 0x2f6eb8, 40, { home: true, village: 'human', gravity: 12, jump: 9, glide: 0.75, move: 1.05 }],
   ['ay', 'Ay', 46, 0xc8c4bc, 140, { kind: 'small', gravity: 3.6, jump: 16, glide: 0.4, move: 1.55 }],
-  ['mars-gezegen', 'Mars', 68, 0xc45a32, -80, { gravity: 8.5, jump: 11, glide: 0.62, move: 1.15, village: 'mars', lore: 'Mars. Eski uygarlığın terk ettiği yurt; kubbelerinde geride kalanlar yaşıyor. Asıl halk Ross 128 b\'ye göç etti.' }],
+  ['mars-gezegen', 'Mars', 68, 0xc45a32, -80, { gravity: 8.5, jump: 11, glide: 0.62, move: 1.15, village: 'mars', lore: 'Mars. Eski uygarlığın terk ettiği yurt; asıl halk Ross 128 b\'ye göç etti. Boş kubbeler kimin eline geçerse onun.' }],
   ['jupiter', 'Jüpiter', 200, 0xd2b48a, 160, { kind: 'large', gravity: 40, jump: 4, glide: 1, move: 0.3 }],
   ['saturn', 'Satürn', 150, 0xe6d3a1, -60, { kind: 'large', rings: true, gravity: 26, jump: 6, glide: 0.95, move: 0.48 }],
   ['titan', 'Titan', 36, 0xd08a45, 180, { gravity: 6, jump: 12, glide: 0.55, move: 1.2 }],

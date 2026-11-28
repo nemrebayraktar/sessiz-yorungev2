@@ -34,7 +34,7 @@ Savaşta 2–5 avcıya karşı it dalaşı vardır. Kazanınca enerji ganimeti v
 
 Geliştirmeler: gövde, kalkan, silah, motor, gizlilik. Motor itişi artırır, gizlilik aynı itişin daha az gürültü çıkarmasını sağlar.
 
-**Akış:** oyun ev gezegeninde, yaya başlar. Önce evini tanırsın (yürü, kaz, savun, ekip topla), sonra Ay'a gidip üs kurarsın, ardından kendi sistemindeki gezegenleri Garibanlardan temizleyip kolonileştirirsin. Diğer türler de aynı anda kendi sistemlerinde büyür. Eğitim bitince **Karanlık Orman** başlar: türler solucan deliklerinden birbirine ve sana saldırır; harita kimin nereyi aldığını renklerle gösterir.
+**Akış:** oyun ev gezegeninde, yaya ve sade bir ekranla başlar: yalnız can, kalkan, saat ve görev. Göstergeler ve tuşlar sırası gelince belirir; gemin de "Gemine bin" adımında ortaya çıkar. Önce evini tanırsın (yürü, kaz, savun, ekip topla), sonra Ay'a gidip üs kurarsın, ardından kendi sistemindeki gezegenleri Garibanlardan temizleyip kolonileştirirsin. Diğer türler de aynı anda yalnız kendi sistemlerinde büyür; başka gezegenlerdeki ırk köyleri o zamana dek Garibanlarındır. Eğitim bitince **Karanlık Orman** başlar: türler solucan deliklerinden birbirine ve sana saldırır; harita kimin nereyi aldığını renklerle gösterir.
 
 ## Kontroller
 
@@ -44,7 +44,7 @@ Geliştirmeler: gövde, kalkan, silah, motor, gizlilik. Motor itişi artırır, 
 | `A` / `D` | Sola / sağa kay |
 | `Boşluk` / `Ctrl` | Yukarı / aşağı |
 | Fare | Yunuslama ve sapma (tuvale tıkla, işaretçi kilitlenir) |
-| `Q` / `E` | Yuvarlanma |
+| `Q` / `E` | Gemiyi sola / sağa yatır (yuvarlanma) |
 | `Shift` | Hızlandırma, çok gürültülü |
 | Sol tık | Ateş, gürültülü |
 | `R` | Ufka dengele |
@@ -55,7 +55,7 @@ Geliştirmeler: gövde, kalkan, silah, motor, gizlilik. Motor itişi artırır, 
 | `X` | Açık silahlar arasında geç |
 | `L` | Gezegene in (geminin altına; üssüne ~150 birimden yakınsan üssün yanına) / yüzeyde gemiye bin |
 | `Shift+L` | Doğrudan kendi üssünün yanına in (Harita → "⌂ Üsse in" de aynı) |
-| `B` | Yüzeyde üs ya da karakol kur; üssün yanında onar / yükselt |
+| `B` | Yüzeyde üs ya da karakol kur; üssün yanında onar / yükselt · Gemide: kaçınma taklası |
 | `T` | Yüzeyde: üssün yanında kara tareti kur (taretin yanında: yükselt, 3 seviye) · Gemide: tarama (sistemdeki ırklar, koloniler, asker ve taretler; seni 10 sn görünür kılar) |
 | `Shift+T` | Yüzeyde: hava savunma tareti kur (gezegene yaklaşan gemileri vurur) |
 | `V` | Sessiz süzülme: motor kapalı, yavaş ama neredeyse görünmez |

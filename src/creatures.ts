@@ -221,8 +221,6 @@ function astronaut(look: CreatureLook): Parts {
   }
   const shell = part(sph(0.47, 22, 18), mat(0xf2f4f8, { rough: 0.35, metal: 0.15, opacity: 0.28 }))
   // Vizör yukarı kaldırılmış: yüz görünür, alında altın ayna şerit.
-  const visor = new Mesh(cached('visorUp', () => new SphereGeometry(0.48, 22, 10, -Math.PI * 0.42, Math.PI * 0.84, Math.PI * 0.1, Math.PI * 0.2)), mat(0xd9a84a, { rough: 0.08, metal: 0.9, glow: 0.22, opacity: 0.8 }))
-  visor.rotation.y = 0
   const glint = part(sph(0.05, 6, 4), shine(0xffffff, 1.4), 0.17, 0.3, 0.36)
   glint.scale.set(1.6, 0.6, 0.3)
   const rim = part(tor(0.43, 0.06), seam, 0, -0.32, 0)
@@ -238,7 +236,7 @@ function astronaut(look: CreatureLook): Parts {
   ant.add(bulb)
   p.wiggle.push(ant)
   const eyeS = male ? 0.06 : 0.075
-  p.head.add(face, hair, fringe, ...extra, cuteEye(eyeS, 0x2a1a0e, -0.11, 0.0, 0.27), cuteEye(eyeS, 0x2a1a0e, 0.11, 0.0, 0.27), ...(male ? [] : [smile(0.05, -0.14, 0.31)]), shell, visor, glint, rim, lampL, lampR, lampLG, lampRG, ant)
+  p.head.add(face, hair, fringe, ...extra, cuteEye(eyeS, 0x2a1a0e, -0.11, 0.0, 0.27), cuteEye(eyeS, 0x2a1a0e, 0.11, 0.0, 0.27), ...(male ? [] : [smile(0.05, -0.14, 0.31)]), shell, glint, rim, lampL, lampR, lampLG, lampRG, ant)
   // Kollar: üst kol, dirsek pedi, ön kol, eldiven, bilek bilgisayarı (sol).
   p.armL.position.set(-0.45, 1.16, 0)
   p.armR.position.set(0.45, 1.16, 0)

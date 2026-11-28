@@ -45,10 +45,11 @@ let q = await S(() => window.__sessiz.questInfo())
 if (q.id !== 'fortify') errors.push(`mine quest did not advance (${q.id})`)
 
 // 3) Sessiz süzülme: bin, V, 3+ sn → 'scan'; T → 'orbit'.
+// v20: gemi "Gemine bin" adımında çıkar; sessizlik adımı ondan sonra.
+await S(() => window.__sessiz.questGo('silent'))
 await S(() => window.__sessiz.toShip())
 await S(() => window.__sessiz.board())
 if ((await S(() => window.__sessiz.snap().layer)) !== 'ship') errors.push('board failed')
-await S(() => window.__sessiz.questGo('silent'))
 await page.keyboard.press('KeyV')
 await S(() => window.__sessiz.stepWorld(60 * 4))
 q = await S(() => window.__sessiz.questInfo())

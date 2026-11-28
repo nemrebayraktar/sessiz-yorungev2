@@ -55,6 +55,9 @@ if (!strip.shown || !/Silah/.test(strip.text) || strip.buttons < 3) errors.push(
 
 // 3) Gariban gezegeninde Ağa var; yenilince kalanlar zayıflar.
 await S(() => window.__sessiz.landOnId('ay'))
+// İlk Gariban inişinde katalog açılır; okurken dünya bekler: kapat.
+await page.waitForTimeout(700)
+await S(() => document.getElementById('story-go')?.click())
 await S(() => window.__sessiz.stepGround(10))
 const loc = await S(() => window.__sessiz.localsDebug())
 const boss = loc.filter((l) => l.boss)

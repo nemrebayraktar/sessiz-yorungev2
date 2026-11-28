@@ -71,6 +71,8 @@ if (!(trained >= 1) && !(cap && ti && Math.floor(ti.pop) >= cap.cap)) errors.pus
 if (cap && ti && Math.floor(ti.pop) + ti.q > cap.cap) errors.push(`training exceeded population cap ${ti.pop}+${ti.q} > ${cap.cap}`)
 
 // 3b) Komuta şeridi: yayayken ekip toplayınca (K) 5/6/7 emirleri ekranda.
+// v20: şerit sırası gelince açılır (ekip emirleri Ay'da dövüşürken, üs dizilimi komuta adımında).
+await S(() => window.__sessiz.questGo('order'))
 await S(() => window.__sessiz.toCore())
 await S(() => window.__sessiz.squadAction())
 await S(() => window.__sessiz.stepGround(3))
@@ -82,6 +84,8 @@ if ((await S(() => window.__sessiz.squadInfo().ground)) > 0 && (!csFoot.shown ||
 await shot('cmdstrip-foot')
 
 // 4a) Biniş: üssünde asker varken L, kimlerin bineceğini/kalacağını soran paneli açar.
+// v20: gemi "Gemine bin" adımında ortaya çıkar.
+await S(() => window.__sessiz.questGo('fly'))
 await S(() => window.__sessiz.toShip())
 await page.keyboard.press('KeyL')
 await page.waitForTimeout(300)

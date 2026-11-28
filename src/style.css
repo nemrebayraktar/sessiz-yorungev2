@@ -1041,3 +1041,13 @@ body.scan-on #planet-card { display: none; }
 .stage-views button { padding: 5px 14px; border-radius: 999px; font-size: 12px; letter-spacing: 0.06em; background: rgba(8, 10, 14, 0.6); border: 1px solid rgba(255, 255, 255, 0.16); color: #e7e3da; cursor: pointer; }
 .stage-views button.on { background: rgba(255, 210, 150, 0.22); border-color: rgba(255, 210, 150, 0.8); color: #fff4e0; }
 @media (max-width: 820px) and (orientation: portrait) { .stage-views { top: 40px; } }
+
+/* Sade başlangıç: öğretilmemiş HUD parçaları gizli. */
+.tut-hide {
+  display: none !important;
+}
+
+#sel-stage, .stage-views, #sel-screen canvas {
+  user-select: none;
+  -webkit-user-select: none;
+}

@@ -77,9 +77,18 @@ function mix(a: number, b: number, t: number) {
 }
 
 /** Gezegenin yerlilerinin türü: köyü varsa köyün türü, yoksa gezegenin rengine göre yabani tür. */
+/** Eskiden karanlık ormanla ırk köyleri açılırdı; artık köy yok (geriye uyum için kalan ayar). */
+export function setVillagesOpen(_on: boolean) {}
+export function raceVillage(def: PlanetDef) {
+  return Boolean(def.village && def.village !== 'ice' && def.village !== 'cherub' && VILLAGE_ORIGIN[def.village] && def.home)
+}
+
 export function nativeLook(def: PlanetDef): Look {
   // Irk köyü olmayan bütün gezegenlerin yerlisi Garibanlardır.
   if (!def.village || def.village === 'ice') return GARIBAN_LOOK
+  // Irklar yalnız kendi ev gezegeninde yerlidir; başka gezegende ancak gerçekten koloni kurarak (ya da
+  // delikler açılınca işgal ederek) bulunurlar. Hareketsiz duran "ırk köyü" yoktur: oralar Garibanlarındır.
+  if (def.village !== 'cherub' && !def.home) return GARIBAN_LOOK
   if (def.village === 'cherub') return CHERUB_LOOK
   const origin = def.village ? VILLAGE_ORIGIN[def.village] : undefined
   if (origin) return ORIGIN_LOOKS[origin]
