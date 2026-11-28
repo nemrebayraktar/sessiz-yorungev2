@@ -2,6 +2,7 @@ import {
   AdditiveBlending,
   BoxGeometry,
   CapsuleGeometry,
+  CircleGeometry,
   ConeGeometry,
   CylinderGeometry,
   DoubleSide,
@@ -41,6 +42,7 @@ export type CreatureForm =
   | 'yeti'
   | 'wild'
   | 'gariban'
+  | 'garibanBoss'
   | 'cherub'
 
 export type CreatureLook = {
@@ -52,6 +54,8 @@ export type CreatureLook = {
   leg?: number
   /** Yabani yerliler için gezegen boyuna göre biçim: 'small' sekici, 'mid' sümüklü, 'large' böcek. */
   variant?: 'small' | 'mid' | 'large'
+  /** Dünya insanı: erkek ya da kadın astronot (seçim ekranında seçilir; varsayılan erkek). */
+  gender?: 'm' | 'f'
 }
 
 export const FEET = -1.05
@@ -147,43 +151,121 @@ function frame(): Parts {
   return { hips: new Group(), head: new Group(), armL: joint(0, 0), armR: joint(0, 0), legL: joint(0, 0), legR: joint(0, 0), wiggle: [] }
 }
 
-/* ---------------- Dünya: tatlı astronot ---------------- */
+/* ---------------- Dünya: ayrıntılı uzay giysili insan ----------------
+   Panelli beyaz giysi (omuz/dirsek/diz pedleri, eldiven, nervürlü bot), göğüste ışıklı kontrol kutusu,
+   iticili sırt çantası ve hortumlar, ayna vizörlü kask (yanlardan yüz ve saç görünür), kask lambaları, arma. */
 function astronaut(look: CreatureLook): Parts {
   const p = frame()
-  const suit = mat(0xf2f4f8, { rough: 0.45 })
-  const trim = mat(look.body ?? 0x5a86c8, { glow: 0.2 })
-  const body = part(cap(0.34, 0.32), suit, 0, 0.9, 0)
-  body.scale.set(1.1, 1, 0.95)
-  const belt = part(tor(0.36, 0.05), trim, 0, 0.76, 0)
+  const suit = mat(0xf2f4f8, { rough: 0.5 })
+  const seam = mat(0xc6ccd6, { rough: 0.55 })
+  const trim = mat(look.body ?? 0x5a86c8, { glow: 0.22 })
+  const dark = mat(0x3d4658, { rough: 0.6 })
+  const glove = mat(0x8a94a6, { rough: 0.6 })
+  const body = part(cap(0.33, 0.34), suit, 0, 0.92, 0)
+  body.scale.set(1.12, 1, 0.92)
+  const belt = part(tor(0.355, 0.055), dark, 0, 0.74, 0)
   belt.rotation.x = Math.PI / 2
-  const pack = part(box(0.5, 0.55, 0.26), mat(0xc9ced8), 0, 0.98, -0.36)
-  const light = part(sph(0.05, 6, 6), shine(0x7dff9a), 0.16, 1.18, -0.5)
-  const badge = part(sph(0.07, 8, 6), trim, -0.17, 1.08, 0.33)
-  p.head.position.set(0, 1.62, 0)
-  const face = part(sph(0.34, 18, 14), mat(look.skin ?? 0xffe1c4, { glow: 0.15 }), 0, 0, 0.02)
-  const glass = part(sph(0.46, 20, 16), mat(0x9fd8ff, { rough: 0.05, metal: 0.3, glow: 0.25, opacity: 0.32 }))
-  const rim = part(tor(0.42, 0.06), mat(0xd7dbe3), 0, -0.3, 0)
+  const buckle = part(box(0.14, 0.08, 0.04), trim, 0, 0.74, 0.34)
+  // Göğüs kontrol kutusu: ışıklar ve ekran.
+  const chest = part(box(0.34, 0.22, 0.1), seam, 0, 1.02, 0.3)
+  const screen = part(box(0.16, 0.08, 0.02), shine(0x7ad7ff, 1.4), -0.05, 1.05, 0.36)
+  const ledG = part(sph(0.022, 6, 4), shine(0x6aff8a, 2), 0.09, 1.07, 0.36)
+  const ledR = part(sph(0.022, 6, 4), shine(0xff6a5a, 2), 0.09, 1.0, 0.36)
+  // Mavi omuz şeridi ve arma.
+  const stripeL = part(box(0.08, 0.36, 0.5), trim, -0.36, 1.08, 0)
+  const stripeR = part(box(0.08, 0.36, 0.5), trim, 0.36, 1.08, 0)
+  const badge = part(cyl(0.07, 0.07, 0.02, 12), trim, -0.2, 1.16, 0.3)
+  badge.rotation.x = Math.PI / 2
+  // Sırt çantası: iki itici, hortumlar, anten.
+  const pack = part(box(0.54, 0.6, 0.28), mat(0xd0d5de, { metal: 0.3 }), 0, 1.0, -0.38)
+  const packTop = part(box(0.44, 0.08, 0.24), dark, 0, 1.32, -0.38)
+  const nozL = part(cyl(0.06, 0.09, 0.14, 10), dark, -0.16, 0.66, -0.42)
+  const nozR = part(cyl(0.06, 0.09, 0.14, 10), dark, 0.16, 0.66, -0.42)
+  const glowL = part(sph(0.05, 8, 6), shine(0x8fd0ff, 1.6), -0.16, 0.58, -0.42)
+  const glowR = part(sph(0.05, 8, 6), shine(0x8fd0ff, 1.6), 0.16, 0.58, -0.42)
+  const hoseL = part(tor(0.16, 0.025), dark, -0.24, 1.18, -0.16)
+  hoseL.rotation.y = Math.PI / 2
+  const hoseR = part(tor(0.16, 0.025), dark, 0.24, 1.18, -0.16)
+  hoseR.rotation.y = Math.PI / 2
+  const light = part(sph(0.04, 6, 6), shine(0x7dff9a), 0.2, 1.3, -0.52)
+  // Kask: içte yüz ve saç, önde ayna vizör, kenarda lambalar, üstte anten.
+  p.head.position.set(0, 1.64, 0)
+  const face = part(sph(0.3, 18, 14), mat(look.skin ?? 0xffe1c4, { glow: 0.12 }), 0, -0.02, 0.04)
+  const male = look.gender !== 'f'
+  const hairM = mat(male ? 0x2e2018 : 0x5a3420, { rough: 0.8 })
+  const hair = part(sph(0.31, 16, 10), hairM, 0, male ? 0.11 : 0.08, -0.03)
+  hair.scale.set(male ? 1.0 : 1.02, male ? 0.7 : 0.85, male ? 0.95 : 1)
+  const fringe = part(box(male ? 0.3 : 0.36, male ? 0.05 : 0.07, 0.1), hairM, 0, male ? 0.22 : 0.2, 0.2)
+  fringe.rotation.x = -0.3
+  const extra: Mesh[] = []
+  if (male) {
+    // Kısa saç, kalın kaşlar, belirgin çene ve sakal gölgesi.
+    const browM = mat(0x2e2018, { rough: 0.9 })
+    const bl = part(box(0.11, 0.025, 0.03), browM, -0.11, 0.09, 0.27)
+    bl.rotation.z = 0.12
+    const br = part(box(0.11, 0.025, 0.03), browM, 0.11, 0.09, 0.27)
+    br.rotation.z = -0.12
+    const jaw = part(sph(0.24, 14, 10), mat(look.skin ?? 0xffe1c4, { glow: 0.1 }), 0, -0.14, 0.06)
+    jaw.scale.set(1.08, 0.7, 0.95)
+    const stubble = part(sph(0.245, 14, 10), mat(0x3a2a20, { rough: 1, opacity: 0.35 }), 0, -0.17, 0.07)
+    stubble.scale.set(1.06, 0.55, 0.96)
+    const nose = part(sph(0.045, 8, 6), mat(look.skin ?? 0xffe1c4, { glow: 0.1 }), 0, -0.06, 0.32)
+    nose.scale.set(0.9, 1.2, 1)
+    extra.push(bl, br, jaw, stubble, nose)
+  } else {
+    // Uzun saç: arkada atkuyruğu.
+    const tail = part(cap(0.07, 0.22), hairM, 0, -0.02, -0.3)
+    tail.rotation.x = 0.5
+    const lips = part(box(0.08, 0.02, 0.02), mat(0xc85a6a), 0, -0.15, 0.31)
+    extra.push(tail, lips)
+  }
+  const shell = part(sph(0.47, 22, 18), mat(0xf2f4f8, { rough: 0.35, metal: 0.15, opacity: 0.28 }))
+  // Vizör yukarı kaldırılmış: yüz görünür, alında altın ayna şerit.
+  const visor = new Mesh(cached('visorUp', () => new SphereGeometry(0.48, 22, 10, -Math.PI * 0.42, Math.PI * 0.84, Math.PI * 0.1, Math.PI * 0.2)), mat(0xd9a84a, { rough: 0.08, metal: 0.9, glow: 0.22, opacity: 0.8 }))
+  visor.rotation.y = 0
+  const glint = part(sph(0.05, 6, 4), shine(0xffffff, 1.4), 0.17, 0.3, 0.36)
+  glint.scale.set(1.6, 0.6, 0.3)
+  const rim = part(tor(0.43, 0.06), seam, 0, -0.32, 0)
   rim.rotation.x = Math.PI / 2
-  const ant = part(cyl(0.015, 0.015, 0.32, 5), mat(0xd7dbe3), 0.2, 0.52, -0.05)
-  const bulb = part(sph(0.06, 8, 6), shine(0xff6a5a), 0.2, 0.7, -0.05)
-  p.wiggle.push(ant)
+  const lampL = part(cyl(0.05, 0.05, 0.08, 8), dark, -0.42, 0.06, 0.12)
+  lampL.rotation.z = Math.PI / 2
+  const lampR = part(cyl(0.05, 0.05, 0.08, 8), dark, 0.42, 0.06, 0.12)
+  lampR.rotation.z = Math.PI / 2
+  const lampLG = part(sph(0.035, 6, 4), shine(0xfff2c0, 1.8), -0.45, 0.06, 0.17)
+  const lampRG = part(sph(0.035, 6, 4), shine(0xfff2c0, 1.8), 0.45, 0.06, 0.17)
+  const ant = part(cyl(0.012, 0.012, 0.3, 5), seam, 0.22, 0.52, -0.1)
+  const bulb = part(sph(0.045, 8, 6), shine(0xff6a5a), 0, 0.17, 0)
   ant.add(bulb)
-  bulb.position.set(0, 0.18, 0)
-  p.head.add(face, cuteEye(0.09, 0x1c140e, -0.12, 0.05, 0.27), cuteEye(0.09, 0x1c140e, 0.12, 0.05, 0.27), blush(-0.2, -0.07, 0.28), blush(0.2, -0.07, 0.28), smile(0.06, -0.12, 0.31), glass, rim, ant)
-  p.armL.position.set(-0.44, 1.15, 0)
-  p.armR.position.set(0.44, 1.15, 0)
-  for (const arm of [p.armL, p.armR]) {
-    arm.add(part(cap(0.11, 0.32), suit, 0, -0.26, 0))
-    arm.add(part(sph(0.13, 10, 8), trim, 0, -0.52, 0))
+  p.wiggle.push(ant)
+  const eyeS = male ? 0.06 : 0.075
+  p.head.add(face, hair, fringe, ...extra, cuteEye(eyeS, 0x2a1a0e, -0.11, 0.0, 0.27), cuteEye(eyeS, 0x2a1a0e, 0.11, 0.0, 0.27), ...(male ? [] : [smile(0.05, -0.14, 0.31)]), shell, visor, glint, rim, lampL, lampR, lampLG, lampRG, ant)
+  // Kollar: üst kol, dirsek pedi, ön kol, eldiven, bilek bilgisayarı (sol).
+  p.armL.position.set(-0.45, 1.16, 0)
+  p.armR.position.set(0.45, 1.16, 0)
+  for (const [arm, side] of [[p.armL, -1], [p.armR, 1]] as const) {
+    arm.add(part(sph(0.15, 10, 8), seam, 0, 0, 0))
+    arm.add(part(cap(0.105, 0.18), suit, 0, -0.18, 0))
+    arm.add(part(sph(0.11, 10, 8), seam, 0, -0.34, 0.02))
+    arm.add(part(cap(0.1, 0.16), suit, 0, -0.48, 0))
+    arm.add(part(sph(0.12, 10, 8), glove, 0, -0.64, 0))
+    if (side < 0) {
+      arm.add(part(box(0.12, 0.06, 0.16), dark, 0, -0.52, 0.06))
+      arm.add(part(box(0.08, 0.02, 0.1), shine(0x7ad7ff, 1.3), 0, -0.49, 0.08))
+    }
   }
-  p.legL.position.set(-0.17, 0.55, 0)
-  p.legR.position.set(0.17, 0.55, 0)
+  // Bacaklar: diz pedi, nervürlü bot.
+  p.legL.position.set(-0.17, 0.56, 0)
+  p.legR.position.set(0.17, 0.56, 0)
   for (const leg of [p.legL, p.legR]) {
-    leg.add(part(cap(0.12, 0.26), suit, 0, -0.24, 0))
-    const boot = part(box(0.24, 0.16, 0.32), mat(0x3d4658), 0, -0.48, 0.05)
-    leg.add(boot)
+    leg.add(part(cap(0.125, 0.14), suit, 0, -0.14, 0))
+    leg.add(part(sph(0.12, 10, 8), seam, 0, -0.27, 0.05))
+    leg.add(part(cap(0.115, 0.1), suit, 0, -0.38, 0))
+    const boot = part(box(0.25, 0.17, 0.34), dark, 0, -0.5, 0.05)
+    const sole = part(box(0.26, 0.04, 0.36), mat(0x1e2430), 0, -0.6, 0.05)
+    const strap = part(box(0.26, 0.03, 0.2), trim, 0, -0.44, 0.06)
+    leg.add(boot, sole, strap)
   }
-  p.hips.add(body, belt, pack, light, badge)
+  p.hips.add(body, belt, buckle, chest, screen, ledG, ledR, stripeL, stripeR, badge, pack, packTop, nozL, nozR, glowL, glowR, hoseL, hoseR, light)
   return p
 }
 
@@ -226,65 +308,130 @@ function colonist(look: CreatureLook): Parts {
   return p
 }
 
-/* ---------------- Proxima: Gölge — korkunç, kambur, tek kırmızı göz, pençeler ---------------- */
+/* ---------------- Proxima: Gölge — korkunç, kambur avcı ----------------
+   Kemik plakalı omurga (aralarında kızıl ışık), göğüste çatlak ve parlayan çekirdek, damarlar,
+   omuzlardan sarkan yırtık pelerin şeritleri, üç göz (büyük orta + iki küçük), ayrık çene ve dişler,
+   kıvrık boynuzlar, eklemli uzun pençeler, dikenli dirsekler, ters dizli bacaklar. */
 function shade(look: CreatureLook): Parts {
   const p = frame()
   const skin = mat(look.body ?? 0x2a1426, { rough: 0.9, glow: 0.06 })
+  const hide = mat(0x1a0a16, { rough: 0.95 })
   const bone = mat(0xd8cbb8, { rough: 0.6 })
-  const torso = part(cone(0.42, 1.35, 7), skin, 0, 1.45, -0.05)
+  const ember = shine(0xff2a2a, 2.2)
+  const vein = shine(0xff3a3a, 1.4)
+  const torso = part(cone(0.42, 1.35, 9), skin, 0, 1.45, -0.05)
   torso.rotation.x = Math.PI + 0.35
-  const ribs = part(box(0.5, 0.06, 0.2), mat(0x4a2440), 0, 1.2, 0.22)
-  const hip = part(sph(0.3, 10, 8), skin, 0, 0.95, 0)
+  const hip = part(sph(0.3, 12, 10), skin, 0, 0.95, 0)
   hip.scale.set(1, 0.7, 0.9)
+  // Göğüs: çatlak ve parlayan çekirdek, yanlarda damarlar.
+  const crack = part(box(0.05, 0.32, 0.04), ember, 0, 1.32, 0.3)
+  crack.rotation.z = 0.25
+  const coreGlow = part(sph(0.07, 10, 8), ember, 0, 1.38, 0.28)
+  const coreHalo = new Mesh(sph(0.18, 10, 8), new MeshBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.22, blending: AdditiveBlending, depthWrite: false }))
+  coreHalo.position.set(0, 1.38, 0.26)
+  const veins: Mesh[] = []
+  for (const [x, y, rz] of [[-0.18, 1.2, 0.6], [0.18, 1.2, -0.6], [-0.12, 1.5, -0.5], [0.12, 1.5, 0.5]] as const) {
+    const v = part(box(0.015, 0.24, 0.015), vein, x, y, 0.27)
+    v.rotation.z = rz
+    veins.push(v)
+  }
+  const ribs: Mesh[] = []
+  for (let i = 0; i < 3; i++) {
+    const r = part(box(0.46 - i * 0.06, 0.045, 0.16), bone, 0, 1.12 + i * 0.1, 0.2)
+    r.rotation.x = 0.2
+    ribs.push(r)
+  }
+  // Omurga plakaları ve aralarında kızıl ışık.
   const spikes: Mesh[] = []
-  for (let i = 0; i < 5; i++) {
-    const s = part(cone(0.07, 0.36 - i * 0.03, 5), bone, 0, 1.85 - i * 0.2, -0.32 + i * 0.04)
+  for (let i = 0; i < 6; i++) {
+    const s = part(cone(0.08, 0.42 - i * 0.04, 5), bone, 0, 1.9 - i * 0.18, -0.34 + i * 0.045)
     s.rotation.x = -0.9
     spikes.push(s)
+    if (i < 5) spikes.push(part(sph(0.03, 6, 4), ember, 0, 1.82 - i * 0.18, -0.3 + i * 0.045))
   }
+  // Omuz dikenleri ve yırtık pelerin şeritleri.
+  const cloak: Mesh[] = []
+  for (const side of [-1, 1]) {
+    const sp = part(cone(0.07, 0.4, 5), bone, side * 0.42, 1.9, -0.05)
+    sp.rotation.set(-0.3, 0, side * -0.9)
+    spikes.push(sp)
+    for (let k = 0; k < 3; k++) {
+      const len = 0.9 - k * 0.15
+      const strip = part(box(0.14, len, 0.02), mat(0x120610, { rough: 1, opacity: 0.85 }), side * (0.2 + k * 0.1), 1.7 - len / 2, -0.32 - k * 0.03)
+      strip.rotation.set(0.25, 0, side * 0.08)
+      cloak.push(strip)
+    }
+  }
+  // Baş: uzun kafatası, üç göz, ayrık çene, dişler, kıvrık boynuzlar.
   p.head.position.set(0, 2.1, 0.32)
-  const skull = part(sph(0.32, 14, 12), skin)
-  skull.scale.set(0.9, 1.25, 1.15)
-  const brow = part(box(0.48, 0.08, 0.16), mat(0x14080f), 0, 0.12, 0.25)
+  const skull = part(sph(0.32, 16, 12), skin)
+  skull.scale.set(0.9, 1.25, 1.2)
+  const crest = part(cone(0.18, 0.5, 6), hide, 0, 0.3, -0.25)
+  crest.rotation.x = -1.2
+  const brow = part(box(0.5, 0.08, 0.16), mat(0x14080f), 0, 0.12, 0.26)
   brow.rotation.x = 0.3
-  const eyeGlow = part(sph(0.13, 14, 12), shine(0xff2a2a, 2.2), 0, 0.02, 0.3)
-  const slit = part(box(0.025, 0.2, 0.04), new MeshBasicMaterial({ color: 0x120000 }), 0, 0.02, 0.42)
+  const eyeGlow = part(sph(0.12, 14, 12), shine(0xff2a2a, 2.4), 0, 0.02, 0.31)
+  const slit = part(box(0.022, 0.19, 0.04), new MeshBasicMaterial({ color: 0x120000 }), 0, 0.02, 0.42)
   const halo = new Mesh(sph(0.3, 12, 10), new MeshBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.18, blending: AdditiveBlending, depthWrite: false }))
   halo.position.set(0, 0.02, 0.32)
-  const jaw = part(box(0.36, 0.08, 0.18), new MeshBasicMaterial({ color: 0x0a0306 }), 0, -0.26, 0.26)
+  const eyeL = part(sph(0.045, 8, 6), shine(0xff5a3a, 2), -0.17, 0.12, 0.28)
+  const eyeR = part(sph(0.045, 8, 6), shine(0xff5a3a, 2), 0.17, 0.12, 0.28)
+  const jaw = part(box(0.36, 0.08, 0.2), new MeshBasicMaterial({ color: 0x0a0306 }), 0, -0.27, 0.26)
   jaw.name = 'jaw'
-  p.head.add(skull, brow, eyeGlow, slit, halo, jaw)
-  for (let i = 0; i < 6; i++) {
-    const tooth = part(cone(0.025, 0.1, 4), bone, -0.14 + i * 0.056, -0.21, 0.34)
+  const mandL = part(cone(0.04, 0.26, 4), bone, -0.16, -0.32, 0.3)
+  mandL.rotation.set(Math.PI - 0.5, 0, 0.4)
+  const mandR = part(cone(0.04, 0.26, 4), bone, 0.16, -0.32, 0.3)
+  mandR.rotation.set(Math.PI - 0.5, 0, -0.4)
+  p.head.add(skull, crest, brow, eyeGlow, slit, halo, eyeL, eyeR, jaw, mandL, mandR)
+  for (let i = 0; i < 7; i++) {
+    const tooth = part(cone(0.024, 0.11, 4), bone, -0.15 + i * 0.05, -0.21, 0.35)
     tooth.rotation.x = Math.PI
     p.head.add(tooth)
   }
   for (const side of [-1, 1]) {
-    const horn = part(cone(0.06, 0.5, 6), bone, side * 0.2, 0.38, -0.1)
+    // İki parçalı kıvrık boynuz.
+    const horn = part(cone(0.065, 0.42, 6), bone, side * 0.2, 0.36, -0.1)
     horn.rotation.set(-0.6, 0, side * -0.35)
-    p.head.add(horn)
+    const horn2 = part(cone(0.04, 0.32, 6), bone, side * 0.34, 0.6, -0.36)
+    horn2.rotation.set(-1.4, 0, side * -0.6)
+    p.head.add(horn, horn2)
   }
+  // Kollar: uzun, dirsek dikeni, eklemli dört pençe.
   p.armL.position.set(-0.4, 1.75, 0.18)
   p.armR.position.set(0.4, 1.75, 0.18)
   for (const arm of [p.armL, p.armR]) {
-    arm.add(part(cyl(0.06, 0.05, 1.35, 6), skin, 0, -0.68, 0))
-    for (let k = -1; k <= 1; k++) {
-      const claw = part(cone(0.035, 0.32, 5), bone, k * 0.07, -1.45, 0.06)
-      claw.rotation.x = Math.PI - 0.4
-      arm.add(claw)
+    arm.add(part(cyl(0.07, 0.055, 0.7, 7), skin, 0, -0.35, 0))
+    arm.add(part(sph(0.07, 8, 6), hide, 0, -0.72, 0))
+    const elbow = part(cone(0.04, 0.22, 5), bone, 0, -0.72, -0.1)
+    elbow.rotation.x = -1.8
+    arm.add(elbow)
+    arm.add(part(cyl(0.055, 0.04, 0.65, 7), skin, 0, -1.05, 0.02))
+    arm.add(part(box(0.016, 0.3, 0.016), vein, 0.03, -1.0, 0.06))
+    for (let k = -1.5; k <= 1.5; k++) {
+      const knuckle = part(cyl(0.02, 0.018, 0.14, 5), hide, k * 0.05, -1.42, 0.03)
+      const claw = part(cone(0.03, 0.34, 5), bone, k * 0.05, -1.6, 0.1)
+      claw.rotation.x = Math.PI - 0.5
+      arm.add(knuckle, claw)
     }
   }
+  // Bacaklar: ters diz, tırnaklı ayak.
   p.legL.position.set(-0.2, 0.95, 0)
   p.legR.position.set(0.2, 0.95, 0)
   for (const leg of [p.legL, p.legR]) {
-    const thigh = part(cyl(0.08, 0.06, 0.55, 6), skin, 0, -0.27, -0.06)
-    thigh.rotation.x = 0.25
-    const shin = part(cyl(0.06, 0.04, 0.5, 6), skin, 0, -0.72, -0.02)
-    const foot = part(cone(0.07, 0.3, 4), bone, 0, -0.95, 0.12)
-    foot.rotation.x = Math.PI / 2
-    leg.add(thigh, shin, foot)
+    const thigh = part(cyl(0.09, 0.065, 0.5, 7), skin, 0, -0.24, 0.08)
+    thigh.rotation.x = -0.35
+    const knee = part(sph(0.07, 8, 6), hide, 0, -0.47, 0.16)
+    const shin = part(cyl(0.065, 0.045, 0.5, 7), skin, 0, -0.7, 0.04)
+    shin.rotation.x = 0.35
+    for (let k = -1; k <= 1; k++) {
+      const toe = part(cone(0.03, 0.26, 4), bone, k * 0.06, -0.95, 0.12)
+      toe.rotation.x = Math.PI / 2
+      leg.add(toe)
+    }
+    leg.add(thigh, knee, shin)
   }
-  p.hips.add(torso, ribs, hip, ...spikes)
+  p.hips.add(torso, hip, crack, coreGlow, coreHalo, ...veins, ...ribs, ...spikes, ...cloak)
+  p.wiggle.push(...cloak.filter((_, i) => i % 2 === 0))
   return p
 }
 
@@ -370,43 +517,94 @@ function crystal(look: CreatureLook): Parts {
 
 /* ---------------- K2-18: Deniz — kocaman göbek, iri gözler, aksolotl solungaçları ---------------- */
 function belly(look: CreatureLook): Parts {
+  // Deniz halkı (K2-18 b): ince, uzun, suya göre yapılmış bir tür. Gözyaşı biçimli baş ve tepesinde
+  // saydam yüzgeç tacı, yanlarda tüylü mercan solungaçları, iri badem gözler, benekli parlayan ten,
+  // perdeli yüzgeç elleri, sırtta yüzgeç sırtı, belde saydam kuyruk yüzgeci, palet ayaklar.
   const p = frame()
-  const skin = mat(look.body ?? 0x2f8fbf, { glow: 0.16, rough: 0.35 })
-  const cream = mat(0xf3ead4, { glow: 0.18, rough: 0.5 })
-  const gill = mat(0xff8fb8, { glow: 0.35 })
-  const bodyM = part(sph(0.66, 22, 18), skin, 0, 0.88, 0)
-  bodyM.scale.set(1.08, 1.02, 0.98)
-  const tum = part(sph(0.5, 18, 14), cream, 0, 0.78, 0.26)
-  tum.scale.set(1, 1.05, 0.6)
-  const navel = part(sph(0.04, 6, 6), mat(0xd8c8a8), 0, 0.72, 0.56)
-  p.head.position.set(0, 1.55, 0.02)
-  const top = part(sph(0.42, 18, 14), skin)
-  top.scale.set(1.25, 0.85, 1)
-  p.head.add(top, cuteEye(0.17, 0x0a1e30, -0.22, 0.06, 0.3), cuteEye(0.17, 0x0a1e30, 0.22, 0.06, 0.3), smile(0.1, -0.18, 0.36), blush(-0.36, -0.1, 0.28, 0.09), blush(0.36, -0.1, 0.28, 0.09))
+  const skin = mat(look.body ?? 0x2f8fbf, { glow: 0.18, rough: 0.3, metal: 0.12 })
+  const pale = mat(0xbfe9f0, { glow: 0.2, rough: 0.35 })
+  const deep = mat(0x14506e, { rough: 0.35 })
+  const finM = new MeshStandardMaterial({ color: 0x7ae8f0, roughness: 0.2, metalness: 0.1, emissive: 0x3ad0e0, emissiveIntensity: 0.45, transparent: true, opacity: 0.55, side: DoubleSide, depthWrite: false })
+  const gillM = mat(0xff8fb0, { glow: 0.55, rough: 0.4 })
+  const spotM = shine(0x9afcff, 1.8)
+  // Gövde: ince uzun, açık karın şeridi, parlayan benekler.
+  const torso = part(cap(0.22, 0.6), skin, 0, 1.02, 0)
+  torso.scale.set(1.05, 1, 0.82)
+  const bellyStripe = part(cap(0.15, 0.55), pale, 0, 1.0, 0.09)
+  bellyStripe.scale.set(0.9, 1, 0.5)
+  const spots: Mesh[] = []
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2
+    spots.push(part(sph(0.025, 6, 4), spotM, Math.cos(a) * 0.2, 0.8 + (i % 4) * 0.14, Math.sin(a) * 0.16 - 0.04))
+  }
+  // Sırt yüzgeci (boydan), bel kuyruk yüzgeci.
+  const dorsal = part(cached('seaDorsal', () => new ConeGeometry(0.28, 0.9, 3, 1, true)), finM, 0, 1.08, -0.2)
+  dorsal.scale.set(0.06, 1, 1)
+  const tail = part(cached('seaTail', () => new CircleGeometry(0.34, 18, 0, Math.PI)), finM, 0, 0.55, -0.24)
+  tail.rotation.set(-0.9, Math.PI / 2, 0)
+  // Baş: gözyaşı (arkaya uzayan), tepede yüzgeç tacı, yanlarda solungaç tüyleri.
+  p.head.position.set(0, 1.72, 0.02)
+  const headM = part(sph(0.26, 18, 14), skin)
+  headM.scale.set(1, 1.05, 1.15)
+  const back = part(cone(0.2, 0.5, 14), skin, 0, 0.05, -0.32)
+  back.rotation.x = -Math.PI / 2 - 0.2
+  const muzzle = part(sph(0.17, 14, 10), pale, 0, -0.08, 0.16)
+  muzzle.scale.set(1.15, 0.75, 0.9)
+  const crown = part(cached('seaCrown', () => new CircleGeometry(0.3, 16, 0, Math.PI)), finM, 0, 0.18, -0.08)
+  crown.rotation.set(0, Math.PI / 2, 0)
+  // İri badem gözler (koyu, parlak bebek, ışık noktası).
+  const eyes: Object3D[] = []
+  for (const side of [-1, 1]) {
+    const e = new Group()
+    e.position.set(side * 0.13, 0.04, 0.19)
+    e.rotation.set(0, side * 0.45, side * -0.25)
+    const white = part(sph(0.085, 12, 10), mat(0xeaf8ff, { rough: 0.15, glow: 0.3 }))
+    white.scale.set(1.25, 0.8, 0.55)
+    const iris = part(sph(0.06, 12, 10), new MeshBasicMaterial({ color: 0x0a2a3a }), 0, 0, 0.035)
+    iris.scale.set(1.1, 0.9, 0.5)
+    const glint = part(sph(0.016, 6, 4), new MeshBasicMaterial({ color: 0xffffff }), 0.025, 0.02, 0.07)
+    e.add(white, iris, glint)
+    eyes.push(e)
+  }
+  const mouth = part(box(0.1, 0.012, 0.01), new MeshBasicMaterial({ color: 0x0c2a38 }), 0, -0.12, 0.31)
+  const gills: Mesh[] = []
   for (const side of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
-      const frond = part(cap(0.045, 0.26), gill, side * (0.48 + i * 0.03), 0.18 - i * 0.16, -0.05)
-      frond.rotation.z = side * (-0.9 - i * 0.25)
-      p.head.add(frond)
-      p.wiggle.push(frond)
+      const g1 = part(cap(0.03, 0.22), gillM, side * (0.24 + i * 0.02), 0.06 - i * 0.09, -0.06 - i * 0.04)
+      g1.rotation.set(0.3, 0, side * (-1.1 - i * 0.22))
+      gills.push(g1)
+      for (let k = 0; k < 2; k++) {
+        const fr = part(sph(0.025, 6, 4), gillM, side * (0.34 + i * 0.03), 0.1 - i * 0.09 + k * 0.04, -0.06 - i * 0.04)
+        gills.push(fr)
+      }
     }
   }
-  p.armL.position.set(-0.66, 1.05, 0)
-  p.armR.position.set(0.66, 1.05, 0)
-  for (const arm of [p.armL, p.armR]) {
-    const fl = part(sph(0.2, 10, 8), skin, 0, -0.18, 0)
-    fl.scale.set(0.45, 1.2, 0.8)
-    arm.add(fl)
+  p.head.add(headM, back, muzzle, crown, ...eyes, mouth, ...gills)
+  // Kollar: ince, ön kolda yüzgeç, perdeli yüzgeç el.
+  p.armL.position.set(-0.3, 1.32, 0)
+  p.armR.position.set(0.3, 1.32, 0)
+  for (const [arm, side] of [[p.armL, -1], [p.armR, 1]] as const) {
+    arm.add(part(cap(0.065, 0.3), skin, 0, -0.22, 0))
+    arm.add(part(cap(0.055, 0.26), skin, 0, -0.56, 0.02))
+    const armFin = part(cached('seaArmFin', () => new CircleGeometry(0.16, 10, 0, Math.PI)), finM, side * 0.04, -0.5, -0.04)
+    armFin.rotation.set(0, side * Math.PI / 2, Math.PI / 2)
+    const hand = part(cached('seaHand', () => new CircleGeometry(0.12, 12)), finM, 0, -0.8, 0.02)
+    hand.rotation.y = Math.PI / 2
+    const palm = part(sph(0.05, 8, 6), deep, 0, -0.74, 0.02)
+    arm.add(armFin, hand, palm)
   }
-  p.legL.position.set(-0.28, 0.32, 0)
-  p.legR.position.set(0.28, 0.32, 0)
+  // Bacaklar: ince, palet ayak.
+  p.legL.position.set(-0.13, 0.62, 0)
+  p.legR.position.set(0.13, 0.62, 0)
   for (const leg of [p.legL, p.legR]) {
-    leg.add(part(cap(0.12, 0.08), skin, 0, -0.08, 0))
-    const flip = part(sph(0.17, 10, 8), cream, 0, -0.25, 0.1)
-    flip.scale.set(1, 0.35, 1.5)
+    leg.add(part(cap(0.075, 0.24), skin, 0, -0.18, 0))
+    leg.add(part(cap(0.06, 0.2), skin, 0, -0.44, 0))
+    const flip = part(sph(0.13, 10, 8), deep, 0, -0.6, 0.12)
+    flip.scale.set(0.9, 0.25, 1.8)
     leg.add(flip)
   }
-  p.hips.add(bodyM, tum, navel)
+  p.hips.add(torso, bellyStripe, ...spots, dorsal, tail)
+  p.wiggle.push(tail, crown, ...gills.filter((_, i) => i % 3 === 0))
   return p
 }
 
@@ -923,44 +1121,140 @@ function connectParts(p: Parts) {
 
 /* ---------------- Garibanlar: her sistemin boş gezegenlerini koruyan minik uzay çöpçüleri ----------------
    Yumru gövde, kocaman iki göz, tepede ışıklı anten, sırtta hurda çantası, yamalı tulum. Tek tip ve basit. */
+/* ---------------- Garibanlar: boş gezegenlerin tombul, pembe, tüysüz yerlileri ----------------
+   Armut gibi koca göbek, kısa kalın kollar ve toynak uçlu eller, kısa bacaklar ve toynaklar, kıvrık
+   minik kuyruk, yuvarlak kafada küçük sivri kulaklar, yassı burun, kocaman saf gözler. Eğitim yaratığı: basit, sevimli, zayıf. */
+function piggyBody(p: Parts, skin: MeshStandardMaterial, hoof: MeshStandardMaterial, k = 1) {
+  p.legL.position.set(-0.16 * k, 0.3 * k, 0)
+  p.legR.position.set(0.16 * k, 0.3 * k, 0)
+  for (const leg of [p.legL, p.legR]) {
+    const thigh = part(sph(0.13 * k, 12, 10), skin, 0, -0.06 * k, 0)
+    thigh.scale.set(1, 1.15, 1)
+    const shin = part(cap(0.085 * k, 0.08 * k), skin, 0, -0.18 * k, 0.01)
+    const foot = part(cyl(0.085 * k, 0.095 * k, 0.08 * k, 10), hoof, 0, -0.27 * k, 0.03)
+    const split = part(box(0.012 * k, 0.085 * k, 0.1 * k), mat(0x2a1a14), 0, -0.27 * k, 0.09 * k)
+    leg.add(thigh, shin, foot, split)
+  }
+  // Gövde: geniş kalça, sarkık koca göbek, göbek deliği, hafif göğüs.
+  const body = part(sph(0.34 * k, 18, 14), skin, 0, 0.56 * k, 0)
+  body.scale.set(1.12, 1.05, 1)
+  const gut = part(sph(0.27 * k, 16, 12), skin, 0, 0.46 * k, 0.12 * k)
+  gut.scale.set(1.05, 0.9, 0.85)
+  const navel = part(sph(0.022 * k, 6, 4), mat(0xc0707a), 0, 0.44 * k, 0.35 * k)
+  const chest = part(sph(0.22 * k, 14, 10), skin, 0, 0.78 * k, 0.04 * k)
+  chest.scale.set(1.25, 0.6, 0.9)
+  const nipL = part(sph(0.016 * k, 6, 4), mat(0xd06a78), -0.11 * k, 0.78 * k, 0.24 * k)
+  const nipR = part(sph(0.016 * k, 6, 4), mat(0xd06a78), 0.11 * k, 0.78 * k, 0.24 * k)
+  // Kıvrık kuyruk.
+  const tail = new Mesh(cached('pigTail', () => new TorusGeometry(0.06, 0.016, 6, 14, Math.PI * 1.6)), skin)
+  tail.position.set(0, 0.5 * k, -0.36 * k)
+  tail.scale.setScalar(k)
+  // Kollar: kısa, kalın; uçta toynaklı el (iki parmak).
+  p.armL.position.set(-0.38 * k, 0.74 * k, 0)
+  p.armR.position.set(0.38 * k, 0.74 * k, 0)
+  for (const arm of [p.armL, p.armR]) {
+    arm.add(part(sph(0.11 * k, 10, 8), skin, 0, -0.02 * k, 0))
+    arm.add(part(cap(0.085 * k, 0.16 * k), skin, 0, -0.16 * k, 0.02 * k))
+    arm.add(part(cyl(0.07 * k, 0.065 * k, 0.07 * k, 10), hoof, 0, -0.31 * k, 0.03 * k))
+    arm.add(part(box(0.01 * k, 0.07 * k, 0.08 * k), mat(0x2a1a14), 0, -0.32 * k, 0.07 * k))
+  }
+  p.hips.add(body, gut, navel, chest, nipL, nipR, tail)
+  p.wiggle.push(tail)
+}
+
+function piggyHead(p: Parts, skin: MeshStandardMaterial, k = 1, human = false) {
+  p.head.position.set(0, 1.04 * k, 0.03 * k)
+  const head = part(sph(0.26 * k, 18, 14), skin)
+  head.scale.set(1.05, 1, 0.98)
+  const jowl = part(sph(0.2 * k, 14, 10), skin, 0, -0.12 * k, 0.05 * k)
+  jowl.scale.set(1.2, 0.7, 0.9)
+  // Yassı burun (iki delik), pembe yanaklar, sivri kulaklar.
+  const snout = part(cyl(0.085 * k, 0.095 * k, 0.07 * k, 14), mat(0xf0a0a8, { rough: 0.5 }), 0, -0.04 * k, 0.24 * k)
+  snout.rotation.x = Math.PI / 2
+  const nL = part(sph(0.018 * k, 6, 4), mat(0x5a2a30), -0.03 * k, -0.04 * k, 0.28 * k)
+  const nR = part(sph(0.018 * k, 6, 4), mat(0x5a2a30), 0.03 * k, -0.04 * k, 0.28 * k)
+  const blushL = part(sph(0.05 * k, 8, 6), mat(0xff8a9a, { glow: 0.2, opacity: 0.6 }), -0.16 * k, -0.06 * k, 0.17 * k)
+  blushL.scale.set(1, 0.6, 0.3)
+  const blushR = part(sph(0.05 * k, 8, 6), mat(0xff8a9a, { glow: 0.2, opacity: 0.6 }), 0.16 * k, -0.06 * k, 0.17 * k)
+  blushR.scale.set(1, 0.6, 0.3)
+  const earL = part(cone(0.07 * k, 0.16 * k, 6), skin, -0.18 * k, 0.2 * k, 0)
+  earL.rotation.set(0.3, 0, 0.6)
+  const earR = part(cone(0.07 * k, 0.16 * k, 6), skin, 0.18 * k, 0.2 * k, 0)
+  earR.rotation.set(0.3, 0, -0.6)
+  if (human) {
+    // Ağa: domuz burnu ve sivri kulak yok; iri, yuvarlak bir burun ve yuvarlak kulaklar.
+    const nose = part(sph(0.075 * k, 12, 10), skin, 0, -0.03 * k, 0.26 * k)
+    nose.scale.set(1, 1.15, 1)
+    const eL = part(sph(0.06 * k, 10, 8), skin, -0.25 * k, 0.02 * k, 0)
+    eL.scale.set(0.5, 1, 0.8)
+    const eR = part(sph(0.06 * k, 10, 8), skin, 0.25 * k, 0.02 * k, 0)
+    eR.scale.set(0.5, 1, 0.8)
+    p.head.add(head, jowl, nose, blushL, blushR, eL, eR)
+    return
+  }
+  p.head.add(head, jowl, snout, nL, nR, blushL, blushR, earL, earR)
+  p.wiggle.push(earL, earR)
+}
+
 function gariban(look: CreatureLook): Parts {
   const p = frame()
-  const suit = mat(look.body ?? 0x7a8a6a, { rough: 0.75, glow: 0.12 })
-  const patch = mat(0xb8743a, { rough: 0.8 })
-  const skin = mat(look.skin ?? 0xb8e0a0, { rough: 0.5, glow: 0.2 })
-  const metal = mat(0x8a8e96, { metal: 0.6, rough: 0.45 })
-  p.legL.position.set(-0.13, 0.32, 0)
-  p.legR.position.set(0.13, 0.32, 0)
-  for (const leg of [p.legL, p.legR]) {
-    leg.add(part(cap(0.075, 0.12), suit, 0, -0.12, 0))
-    leg.add(part(box(0.15, 0.09, 0.22), mat(0x4a3a2a, { rough: 0.9 }), 0, -0.27, 0.04))
+  const skin = mat(look.skin ?? 0xf2b6b0, { rough: 0.6, glow: 0.12 })
+  const hoof = mat(0x5a3a2e, { rough: 0.7 })
+  piggyBody(p, skin, hoof)
+  piggyHead(p, skin)
+  p.head.add(cuteEye(0.075, 0x1a1012, -0.1, 0.07, 0.21), cuteEye(0.075, 0x1a1012, 0.1, 0.07, 0.21))
+  p.head.add(smile(0.045, -0.13, 0.23))
+  // Seyrek tepe tüyleri ve boyunda ucuz bir zincir (hurdadan).
+  const tuft = part(sph(0.08, 8, 6), mat(0x6a4a3a, { rough: 0.9 }), 0, 0.25, -0.02)
+  tuft.scale.set(1.4, 0.4, 1)
+  const chain = part(tor(0.17, 0.012), mat(0xb0b4bc, { metal: 0.8, rough: 0.3 }), 0, 0.88, 0.05)
+  chain.rotation.x = Math.PI / 2 - 0.35
+  p.head.add(tuft)
+  p.hips.add(chain)
+  return p
+}
+
+/* Gariban Ağası: Garibanların reisi. İri, taçlı, pelerinli; kalın düz bıyık, kalın kaşlar,
+   göğsünde altın madalyon. Her Gariban gezegeninde bir tane: yenince kalanlar dağılır. */
+function garibanBoss(look: CreatureLook): Parts {
+  const p = frame()
+  const k = 1.15
+  const skin = mat(look.skin ?? 0xeaa49e, { rough: 0.55, glow: 0.14 })
+  const hoof = mat(0x3a2418, { rough: 0.6 })
+  const gold = mat(0xf2c24a, { metal: 0.85, rough: 0.25, glow: 0.25 })
+  piggyBody(p, skin, hoof, k)
+  piggyHead(p, skin, k, true)
+  // Gözler: kısık, kendinden emin; kalın çatık kaşlar.
+  p.head.add(cuteEye(0.065, 0x1a1012, -0.11, 0.08, 0.24), cuteEye(0.065, 0x1a1012, 0.11, 0.08, 0.24))
+  const browM = mat(0x2a1a14, { rough: 0.9 })
+  const browL = part(box(0.13, 0.035, 0.04), browM, -0.11, 0.16, 0.26)
+  browL.rotation.z = -0.3
+  const browR = part(box(0.13, 0.035, 0.04), browM, 0.11, 0.16, 0.26)
+  browR.rotation.z = 0.3
+  // Kalın, düz bıyık: burnun altında geniş tek parça, uçları yuvarlak.
+  const stache: Mesh[] = []
+  const bar = part(box(0.34, 0.07, 0.07), browM, 0, -0.115, 0.29)
+  bar.rotation.x = -0.15
+  const tipL = part(sph(0.04, 8, 6), browM, -0.17, -0.12, 0.28)
+  const tipR = part(sph(0.04, 8, 6), browM, 0.17, -0.12, 0.28)
+  stache.push(bar, tipL, tipR)
+  // Taç (sivri uçlu altın halka, uçlarda kırmızı taş).
+  const crown = part(cyl(0.17, 0.19, 0.1, 14), gold, 0, 0.3, 0)
+  const gems: Mesh[] = []
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2
+    const spike = part(cone(0.035, 0.11, 4), gold, Math.cos(a) * 0.16, 0.39, Math.sin(a) * 0.16)
+    gems.push(spike, part(sph(0.022, 6, 4), shine(0xff3a4a, 1.6), Math.cos(a) * 0.16, 0.45, Math.sin(a) * 0.16))
   }
-  const body = part(sph(0.32, 14, 12), suit, 0, 0.55, 0)
-  body.scale.set(1.05, 0.95, 0.95)
-  const belly = part(sph(0.12, 8, 6), patch, 0.12, 0.5, 0.27)
-  belly.scale.set(1, 1, 0.35)
-  const bag = part(box(0.36, 0.38, 0.2), mat(0x6a5038, { rough: 0.9 }), 0, 0.6, -0.3)
-  const junk = part(cyl(0.05, 0.05, 0.3, 6), metal, 0.1, 0.85, -0.32)
-  junk.rotation.z = 0.5
-  p.armL.position.set(-0.32, 0.62, 0)
-  p.armR.position.set(0.32, 0.62, 0)
-  for (const arm of [p.armL, p.armR]) {
-    arm.add(part(cap(0.06, 0.14), suit, 0, -0.12, 0))
-    arm.add(part(sph(0.07, 8, 6), skin, 0, -0.26, 0.02))
-  }
-  // Baş: gövdeye kaynaşık, iki kocaman göz ve anten.
-  p.head.position.set(0, 0.92, 0.02)
-  const head = part(sph(0.27, 16, 12), skin)
-  head.scale.set(1.12, 0.9, 1)
-  p.head.add(head)
-  p.head.add(cuteEye(0.12, 0x10141e, -0.12, 0.04, 0.17), cuteEye(0.12, 0x10141e, 0.12, 0.04, 0.17))
-  p.head.add(smile(0.05, -0.12, 0.23))
-  const ant = part(cyl(0.012, 0.012, 0.28, 5), metal, 0.06, 0.32, -0.02)
-  ant.rotation.z = -0.25
-  const bulb = part(sph(0.045, 8, 6), shine(0x9aff6a, 2), 0.1, 0.46, -0.02)
-  p.head.add(ant, bulb)
-  p.hips.add(body, belly, bag, junk)
-  p.wiggle.push(bulb)
+  p.head.add(browL, browR, ...stache, crown, ...gems)
+  // Kırmızı pelerin ve altın madalyon.
+  const cape = part(cached('pigCape', () => new CylinderGeometry(0.32, 0.5, 0.85, 16, 1, true, Math.PI * 0.75, Math.PI * 1.5)), new MeshStandardMaterial({ color: 0xa02030, roughness: 0.8, side: DoubleSide }), 0, 0.55 * k, -0.06)
+  const clasp = part(cyl(0.05, 0.05, 0.02, 12), gold, 0, 0.92 * k, 0.24)
+  clasp.rotation.x = Math.PI / 2
+  const medal = part(cyl(0.07, 0.07, 0.02, 16), gold, 0, 0.72 * k, 0.32)
+  medal.rotation.x = Math.PI / 2 - 0.2
+  const medalGem = part(sph(0.03, 8, 6), shine(0xff3a4a, 1.4), 0, 0.72 * k, 0.34)
+  p.hips.add(cape, clasp, medal, medalGem)
   return p
 }
 
@@ -1041,6 +1335,7 @@ const BUILDERS: Record<CreatureForm, (look: CreatureLook) => Parts> = {
   yeti,
   wild,
   gariban,
+  garibanBoss,
   cherub,
 }
 

@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 const errors = []
 const browser = await chromium.launch({
   headless: true,
-  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-background-timer-throttling'],
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-background-timer-throttling', '--js-flags=--expose-gc'],
 })
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
 page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`))
@@ -65,7 +65,8 @@ if (i2b.escortGap > 40) errors.push(`escorts lag ${i2b.escortGap}`)
 // Uzun dövüş döngüleri mantığı test eder; yazılımsal GL'de bellek şişmesin diye çizim kapalı (6. adımda açılır).
 await S(() => window.__sessiz.skipRender(true))
 await S(() => window.__sessiz.jump('marskol'))
-await page.waitForFunction(() => window.__sessiz.snap().universe === 'marskol' && !window.__sessiz.snap().fading)
+await page.waitForFunction(() => window.__sessiz.snap().universe === 'marskol' && !window.__sessiz.snap().fading, null, { timeout: 90000 })
+await S(() => window.gc?.())
 const wild = await S(() => window.__sessiz.wildPlanet())
 if (!wild) errors.push('no wild planet in marskol')
 else {
@@ -116,6 +117,8 @@ else {
     if (i6.ground !== i5.ground) errors.push(`raid disembark ${i6.ground}/${i5.ground}`)
     // v9: düşman üssü tüm savunmacılarıyla hazır; ekip saldırınca kuşatma başlar, savunma düşünce üs teslim olur.
     if (!(i6.colony && i6.colony.units >= 2)) errors.push(`enemy base not manned at landing: ${JSON.stringify(i6.colony)}`)
+    // v18: ekip üsse yalnız "Saldır" (7) emriyle gider.
+    await S(() => window.__sessiz.squadOrder('saldir'))
     for (let k = 0; k < 20; k++) {
       await safe()
       await S(() => window.__sessiz.stepGround(30))

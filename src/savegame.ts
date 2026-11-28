@@ -37,6 +37,11 @@ export type SavedGame = {
   colonies: SavedColony[]
   rel: Record<string, unknown>
   cleared: string[]
+  bossDown?: string[]
+  /** Gezegende kalan Ağa sayısı. */
+  aga?: [string, number][]
+  /** Irkların kendi aralarındaki ittifaklar ('a|b'). */
+  pacts?: string[]
   razed: [string, number][]
   nativesLeft: [string, number][]
   mined: [string, number][]
@@ -45,7 +50,7 @@ export type SavedGame = {
   squad: { kind: string; hull: number; hullMax: number }[]
   stranded: { planetId: string; universe: string; dir: V3; crew: { kind: string; hull: number; hullMax: number }[] }[]
   lastTalk: Record<string, number>
-  flags?: { tour?: boolean; avlu?: boolean; df?: boolean }
+  flags?: { tour?: boolean; avlu?: boolean; df?: boolean; gariban?: boolean }
 }
 
 export function readGame(): SavedGame | null {

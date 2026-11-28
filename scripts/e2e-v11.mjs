@@ -17,7 +17,8 @@ const start = async (id) => {
     window.__sessiz.pick(o)
     window.__sessiz.confirm()
   }, id)
-  await page.waitForFunction((o) => window.__sessiz.snap().origin === o && window.__sessiz.mode === 'map' && !window.__sessiz.snap().fading, id)
+  await page.waitForFunction((o) => window.__sessiz.snap().origin === o && window.__sessiz.mode === 'map' && !window.__sessiz.snap().fading, id, { timeout: 90000 })
+  await page.evaluate(() => window.gc?.())
 }
 await page.evaluate(() => window.__sessiz.skipIntro())
 

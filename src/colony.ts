@@ -226,6 +226,10 @@ export type Unit = {
   invader: boolean // saldıran mı, yerleşimci mi
   /** Vurulan gemiden gezegene düşen yaralı mürettebat (oyuncuyu arar). */
   fallen?: boolean
+  /** İnişi fark edip oyuncuyu karşılamaya koşan asker. */
+  hunter?: boolean
+  /** Çekirdeğin başında nöbet tutan iri asker (uzağa gitmez). */
+  guard?: boolean
   colonyId: string // yerleşimcinin üssü (gezegen kimliği)
   root: Group
   rig: Rig

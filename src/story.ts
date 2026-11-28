@@ -59,7 +59,7 @@ export const RACE_STORY: Record<OriginId, RaceStory> = {
   },
   k218: {
     people: 'Deniz halkı',
-    who: "K2-18b'nin sınırsız okyanusunda yaşayan, göbekleriyle iten iri yüzücüler. Yavaştırlar ama ağır vururlar.",
+    who: "K2-18b'nin sınırsız okyanusunda yaşayan, yüzgeç taçlı, solungaçlı, ışıl ışıl benekli uzun yüzücüler. Karada yavaştırlar ama ağır vururlar.",
     ship: 'Dalgakıran',
     shipBlurb: 'Geniş gövde, mavi su ışığı. Dayanıklı.',
     opening: 'Okyanus yükseliyor ve yuva daralıyor. Deniz halkı yeni sular arıyor. Dalgakıran ilk kez göğe dalıyor.',
@@ -276,7 +276,7 @@ export const QUESTS: QuestText[] = [
     chapter: 'Bölüm 3 · Kendi sistemin',
     title: 'Komuta panelini tanı (Y)',
     story: 'Y komuta panelidir; yürürken de uçarken de açılır. Üç bölümü var. Üstte bulunduğun üssün dizilimi: taret önü (düşmanı ateşe çeker), taret arkası (az yara alır), hücum. Ortada yanındaki ekibin emri: takip, bekle, saldır. Altta bütün kolonilerin: kaç asker, işçi ve taret var; tek tıkla duruş (Ekonomi = çok işçi, çok kaynak · Savunma = çok asker, sert taret · Saldırı hazırlığı = hızlı eğitim, büyük ekip), kışlada asker eğit, komutan yetiştir.',
-    hint: 'Y ile paneli aç; "Kolonilerin" bölümünde ana üssüne bir duruş seç ya da üstte bir dizilim seç (1–4).',
+    hint: 'Y ile paneli aç; "Kolonilerin" bölümünde ana üssüne bir duruş seç ya da üstte bir dizilim seç (7, 8, 9, 0).',
     touch: 'Emir düğmesine bas; "Kolonilerin" bölümünde bir duruş ya da üstte bir dizilim seç.',
   },
   {

@@ -171,6 +171,7 @@ export const LensShader = {
     uAspect: { value: 1 },
     uEnabled: { value: 0 },
     uStrength: { value: 6.5 },
+    uRim: { value: 0.55 },
     uTint: { value: new Vector3(1, 0.9, 0.72) },
   },
   vertexShader: /* glsl */ `
@@ -189,6 +190,7 @@ export const LensShader = {
     uniform float uAspect;
     uniform float uEnabled;
     uniform float uStrength;
+    uniform float uRim;
     uniform vec3 uTint;
     varying vec2 vUv;
     void main() {
@@ -208,7 +210,7 @@ export const LensShader = {
       float horizon = uBhRadius;
       if (dist < horizon) {
         float edge = smoothstep(horizon * 0.78, horizon, dist);
-        vec3 col = vec3(1.0, 0.78, 0.48) * edge * 0.55;
+        vec3 col = vec3(1.0, 0.78, 0.48) * edge * uRim;
         gl_FragColor = vec4(col, 1.0);
         return;
       }

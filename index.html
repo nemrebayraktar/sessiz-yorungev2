@@ -93,17 +93,19 @@
           <span class="q-body">
             <span id="q-ch"></span>
             <strong><i>◆</i> <span id="q-title"></span></strong>
+            <em id="q-now"></em>
             <small id="q-hint"></small>
             <span class="q-bar"><i id="q-prog"></i></span>
           </span>
         </button>
+        <div id="skill-banner" class="hidden" aria-live="polite"><b id="skill-banner-name"></b><span id="skill-banner-text"></span></div>
         <div id="gps-mark" class="hidden" aria-hidden="true"><i>➤</i><b id="gps-name">GPS</b><span id="gps-dist"></span></div>
         <div id="quest-mark" class="hidden" aria-hidden="true"><i>◆</i><span id="quest-dist"></span></div>
         <div id="base-mark" class="hidden" aria-hidden="true"><i>⌂</i><b id="base-mark-name">Üssün</b><span id="base-mark-dist"></span></div>
         <div id="dep-mark" class="hidden" aria-hidden="true"><i>⛏</i><span id="dep-dist"></span></div>
         <div id="opp-mark" class="hidden" aria-hidden="true"><i>▲</i><b>Yük kapsülü</b><span id="opp-dist"></span></div>
         <div id="ship-mark" class="hidden" aria-hidden="true"><i>▲</i><b>Gemin</b><span id="ship-dist"></span></div>
-        <div id="cine" class="hidden" aria-live="polite"><h1 id="cine-title"></h1><p id="cine-cap"></p><small id="cine-skip">Enter / dokun: geç</small></div>
+        <div id="cine" class="hidden" aria-live="polite"><h1 id="cine-title"></h1><div id="fin-clock"></div><p id="cine-cap"></p><small id="cine-skip">Enter / dokun: geç</small></div>
         <div id="celebrate" aria-live="polite"><strong id="cel-title"></strong><span id="cel-sub"></span></div>
         <div id="lore-card" class="hidden" aria-live="polite"><p id="lore-name" class="eyebrow"></p><p id="lore-text"></p></div>
         <div id="base-hud" class="hidden">
@@ -213,24 +215,39 @@
 
       <div id="starmap" class="overlay hidden">
         <div class="panel wide">
-          <p class="eyebrow">Rota</p>
-          <h2>Nereye</h2>
-          <button id="map-home" class="primary" type="button">⌂ Eve dön</button>
-          <canvas id="net-map" width="1040" height="560" aria-label="Solucan deliği ağı"></canvas>
-          <p id="net-line" class="fine"></p>
-          <h3 class="guide-h" id="sys-title">Bu sistem</h3>
-          <canvas id="sys-map" width="1040" height="460" aria-label="Bu sistemin haritası: bir gezegene dokun, GPS oraya götürsün"></canvas>
-          <div id="map-list"></div>
-          <button id="map-close" class="primary" type="button">Kapat</button>
+          <p class="eyebrow">Harita · M</p>
+          <div id="map-tabs" role="tablist">
+            <button type="button" data-tab="planet" role="tab"><b>1</b> Gezegen</button>
+            <button type="button" data-tab="sys" role="tab"><b>2</b> Sistem</button>
+            <button type="button" data-tab="net" role="tab"><b>3</b> Galaksi</button>
+          </div>
+          <section id="map-planet" class="map-pane">
+            <h3 class="guide-h" id="pmap-title">Bu gezegen</h3>
+            <canvas id="planet-map" width="760" height="760" aria-label="Bulunduğun gezegenin haritası: ortada sen, yukarısı baktığın yön"></canvas>
+            <p id="pmap-legend" class="fine"></p>
+          </section>
+          <section id="map-sys" class="map-pane">
+            <h3 class="guide-h" id="sys-title">Bu sistem</h3>
+            <canvas id="sys-map" width="1040" height="460" aria-label="Bu sistemin haritası: bir gezegene dokun, GPS oraya götürsün"></canvas>
+            <div id="map-list"></div>
+          </section>
+          <section id="map-net" class="map-pane">
+            <button id="map-home" class="primary" type="button">⌂ Eve dön</button>
+            <canvas id="net-map" width="1040" height="560" aria-label="Solucan deliği ağı"></canvas>
+            <p id="net-line" class="fine"></p>
+          </section>
+          <button id="map-close" class="primary" type="button">Kapat (M)</button>
         </div>
       </div>
 
       <div id="select" class="overlay hidden">
         <div id="sel-stage" aria-label="Karakteri ve gemiyi sürükleyerek döndür">
-          <span class="stage-hint">⟲ Sürükle: karakteri ve gemiyi döndür</span>
+          <span class="stage-hint">⟲ Sürükle: sağa-sola çevir, yukarı-aşağı eğ</span>
+          <div class="stage-views" role="group" aria-label="İncele"><button type="button" data-view="both" class="on">İkisi</button><button type="button" data-view="char">Karakter</button><button type="button" data-view="ship">Gemi</button></div>
           <div class="stage-names"><span id="sel-race-tag"></span><span id="sel-ship-tag"></span></div>
         </div>
         <div class="select-panel">
+          <div class="sel-info">
           <p class="eyebrow">Türünü seç</p>
           <h2 id="sel-people">Dünya insanları</h2>
           <p class="sel-home"><span id="sel-planet">Dünya</span> · <span id="sel-dist"></span></p>
@@ -239,6 +256,7 @@
             <div class="sel-card"><span class="k">Yerde</span><strong id="sel-foot-name"></strong><small id="sel-foot"></small></div>
             <div class="sel-card"><span class="k">Gemi</span><strong id="sel-ship-name"></strong><small id="sel-ship"></small></div>
           </div>
+          <div id="sel-gender" class="sel-gender hidden" role="group" aria-label="Astronot"><span>Astronot</span><button type="button" data-g="m">Erkek</button><button type="button" data-g="f">Kadın</button></div>
           <div id="sel-stats"></div>
           <p id="sel-ability" class="fine"></p>
           <p id="sel-war" class="fine sel-war"></p>
@@ -246,6 +264,7 @@
           <p id="sel-fact" class="fine"></p>
           <p id="sel-pilot" class="sr-only"></p>
           <canvas id="sel-portrait" class="sr-only" width="220" height="280"></canvas>
+          </div>
           <div class="row sel-row">
             <button id="sel-prev" type="button" aria-label="Önceki">‹</button>
             <button id="sel-go" class="primary" type="button">Bu türle başla</button>
@@ -286,7 +305,9 @@
             <li><kbd>R</kbd><span>Dengele, ufka yat</span></li>
             <li><kbd>Tab</kbd><span>Savaşta hedef seç (nişan ve eşlik gemileri ona odaklanır)</span></li>
             <li><kbd>B</kbd><span>Uzayda kaçınma taklası: yana kayar, mermiler sıyırır</span></li>
-            <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><span>Uzayda eşlik gemileri: takip / saldır / koru</span></li>
+            <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><span>Gemide silah seç (X sıradakine geçer)</span></li>
+            <li><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd><span>Gemide eşlik gemileri: takip / saldır / koru · yerde ekip: takip / bekle / saldır</span></li>
+            <li><kbd>7</kbd><kbd>8</kbd><kbd>9</kbd><kbd>0</kbd><span>Kendi üssünde dizilim: serbest / taret önü / taret arkası / hücum</span></li>
             <li><kbd>C</kbd><span>Kamera: kovalamaca / kokpit</span></li>
             <li><kbd>F</kbd><span>Filoyla kapış, ya da yeterince uzaktaysan kaç</span></li>
             <li><kbd>Esc</kbd><span>Duraklat</span></li>

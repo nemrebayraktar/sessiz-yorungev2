@@ -26,7 +26,7 @@ npm run preview
 
 Başla deyince bir yuva seçilir: gezegen, pilot ve gemi. Dokuz köken var; Kepler-452b efsane gemisi `G` ile sersemletir, `H` ile mini kara delik açar. Proxima `G` ile kararır, Kepler-186f `G` ile gövde onarır.
 
-Haritada birden fazla kara delik vardır. Kütleleri ve zaman bükmeleri farklıdır. Açık mavi eşikten geçmek başka bir evrene taşır: Sessiz Avlu, Kızıl Sığ, Soluk Derin. Her birinin göğü, diski ve çekimi ayrıdır. Delik yaklaştıkça yerel zaman yavaşlar, dış saat hızlanır. Olay ufkuna düşmek oyunu bitirir.
+Haritada birden fazla kara delik vardır. Kütleleri ve zaman bükmeleri farklıdır. Açık mavi eşikten geçmek başka bir evrene taşır: Sessiz Avlu, Kızıl Sığ, Soluk Derin. Her birinin göğü, diski ve çekimi ayrıdır. Delik yaklaştıkça yerel zaman yavaşlar, dış saat hızlanır. Olay ufkuna düşmek oyunu bitirir. Sessiz Avlu'nun kalbindeki dev kara deliğin kapkara ufku 1.400 birimdir; çekimi güçlüdür, yakınındaki ışığı belirgin biçimde büker. Küçük deliklere düşen gemi spagettileşir; dev deliğe düşmek oyunun büyük finalidir.
 
 Görünürlük eşikleri avcı filoları çağırır. Oyuncu insan değilse avcılar arasında insanlar da olur.
 
@@ -63,8 +63,9 @@ Geliştirmeler: gövde, kalkan, silah, motor, gizlilik. Motor itişi artırır, 
 | `P` | Fotoğraf modu (sürükle: döndür, tekerlek: yakınlaş, filtre, kaydet) |
 | `Y` | Komuta paneli: koloniler, asker/işçi/taret sayıları, duruş (Ekonomi / Savunma / Saldırı), asker eğit, komutan yetiştir (gemide de açılır) |
 | `Shift+L` (yayayken) | Biniş seçimi: kimler binsin, kalanlar garnizon |
-| `1`–`4` | Üs birlikleri: Serbest / Taret önü / Taret arkası / Hücum |
-| `5`–`7` | Ekip: Takip / Bekle / Saldır |
+| `1`–`3` | Gemide silah seç |
+| `4`–`6` | Gemide eşlik gemileri: Takip / Saldır / Koru · yerde ekip: Takip / Bekle / Saldır |
+| `7` `8` `9` `0` | Kendi üssünde dizilim: Serbest / Taret önü / Taret arkası / Hücum |
 | `E` / sol tık | Yüzeyde, park ettiğin geminin yanında: gemi parçaları (her kademede iki seçenek, 5. kademe ırka özel efsane parça) |
 | `F` (yüzeyde) | Yumruk; parlayan yatağın yanında kazı (⛏ maden, ◆ kristal) |
 | `K` | Kendi üssünün yanında baskın ekibi topla / geri bırak |
@@ -72,7 +73,8 @@ Geliştirmeler: gövde, kalkan, silah, motor, gizlilik. Motor itişi artırır, 
 | Sağ tık / `Z` basılı | Kamerayı karakterin ya da durmuş geminin çevresinde döndür |
 | `N` | Sağ altta radar ↔ sistem haritası |
 | `Esc` | Duraklat |
-| `M` | Sesi kapat / aç |
+| `M` | Harita: yayayken **Gezegen** (ortada sen; üs, taretler, yataklar, birlikler, gemin), gemide **Sistem** (gezegenler ve kimde oldukları; tıkla → GPS), **Galaksi** (kim hangi sisteme sahip, solucan delikleri, dev kara delik). İçindeyken `1`/`2`/`3` sekme değiştirir, `M` kapatır |
+| `Shift+M` | Sesi kapat / aç |
 
 **Baskın ekibi:** üssündeki yancılar (ırkının küçük sürümü) ve üs seviyesiyle açılan ana karakterler `K` ile ekip olur. Gemin 4, her eşlik gemisi 5 kişi taşır (başta en çok 12, gövde geliştirmesi artırır); kaç kişi alacağını Y panelindeki −/+ ile seçersin. Gemideyken eşlik gemisi olarak yanında uçar ve çatışmada ateş eder; indiğin gezegende yerlilere ve düşman üssüne saldırır. Düşman üssünü düşürürlerse üs senin olur ve ekip oraya yerleşir; boş gezegende karakol kurarsan (`B`) da ekip oraya katılır.
 

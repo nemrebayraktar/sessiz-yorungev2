@@ -511,12 +511,14 @@ export const UNIVERSES: Record<UniId, UniverseDef> = {
     [0.03, 0.03, 0.05],
     0.00035,
     [
-      { kind: 'hole', x: 0, y: 0, z: 0, rs: 60, gm: 270000, curve: 1.65 }, // galaksinin kalbi: dev kara delik
-      { kind: 'hole', x: 300, y: 120, z: 60, rs: 10, gm: 26000, curve: 2.05 },
-      { kind: 'worm', x: -150, y: 14, z: 64, rs: 0, gm: 0, curve: 1, to: 'kizil' },
-      { kind: 'worm', x: 120, y: -22, z: -230, rs: 0, gm: 0, curve: 1, to: 'gunes' },
-      { kind: 'worm', x: 125, y: -150, z: 217, rs: 0, gm: 0, curve: 1, to: 'marskol' },
-      { kind: 'worm', x: -177, y: -150, z: -177, rs: 0, gm: 0, curve: 1, to: 'alpha' },
+      // Galaksinin kalbi: dev kara delik. Kapkara olay ufku 1.400 birim (gezegenlerden, yıldızlardan kat kat büyük);
+      // eşikler ve ikinci delik ufkun, ışık halkasının ve ölüm sınırının epey dışında durur. Çekim ufkun karesiyle ölçeklenir.
+      { kind: 'hole', x: 0, y: 0, z: 0, rs: 1400, gm: 27000000, curve: 1.6 },
+      { kind: 'hole', x: 1480, y: 590, z: 300, rs: 10, gm: 26000, curve: 2.05 },
+      { kind: 'worm', x: -1267, y: 119, z: 540, rs: 0, gm: 0, curve: 1, to: 'kizil' },
+      { kind: 'worm', x: 664, y: -121, z: -1274, rs: 0, gm: 0, curve: 1, to: 'gunes' },
+      { kind: 'worm', x: 641, y: -772, z: 1115, rs: 0, gm: 0, curve: 1, to: 'marskol' },
+      { kind: 'worm', x: -891, y: -757, z: -891, rs: 0, gm: 0, curve: 1, to: 'alpha' },
     ],
     courtyard('avlu', 0x8fd0c6),
   ),

@@ -8,6 +8,8 @@ export type Settings = {
   invert: boolean
   guide: boolean
   music: boolean
+  /** Dünya insanı astronotu: erkek ya da kadın. */
+  gender: 'm' | 'f'
 }
 
 export type SaveData = {
@@ -23,7 +25,7 @@ const defaults = (): SaveData => ({
   best: 0,
   wins: 0,
   bestWave: 0,
-  settings: { easy: false, volume: 0.72, sens: 1, stickDead: 0.18, stickSens: 1, stickSide: 'left', invert: false, guide: true, music: true },
+  settings: { easy: false, volume: 0.72, sens: 1, stickDead: 0.18, stickSens: 1, stickSide: 'left', invert: false, guide: true, music: true, gender: 'm' },
 })
 
 function clamp(n: number, a: number, b: number) {
@@ -51,6 +53,7 @@ export function loadSave(): SaveData {
         invert: Boolean(s?.invert),
         guide: s?.guide === false ? false : true,
         music: s?.music === false ? false : true,
+        gender: s?.gender === 'f' ? 'f' : 'm',
       },
     }
   } catch {

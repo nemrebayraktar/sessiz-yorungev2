@@ -88,6 +88,51 @@ export class AudioBus {
     }
   }
 
+  /* Kayıtlı ses dosyaları (public/sfx/*.mp3): ilk istekte yüklenir, sonra anında çalar. */
+  private samples = new Map<string, AudioBuffer | 'loading' | 'fail'>()
+  private sampleAt = new Map<string, number>()
+  /** Test için: kaç kez çalındı. */
+  sampleCount = new Map<string, number>()
+  preload(...names: string[]) {
+    this.ensure()
+    const ctx = this.ctx
+    if (!ctx) return
+    for (const name of names) {
+      if (this.samples.has(name)) continue
+      this.samples.set(name, 'loading')
+      fetch(`sfx/${name}.mp3`)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then((a) => ctx.decodeAudioData(a))
+        .then((buf) => this.samples.set(name, buf))
+        .catch(() => this.samples.set(name, 'fail'))
+    }
+  }
+  /** Ses dosyası çal: `gain` uzaklığa göre, `gap` aynı sesin üst üste binmemesi için en kısa aralık (sn). */
+  sample(name: string, gain = 1, gap = 0) {
+    this.sampleCount.set(name, (this.sampleCount.get(name) ?? 0) + 1)
+    if (gain <= 0.01) return
+    this.ensure()
+    const ctx = this.ctx
+    if (!ctx || !this.master || this.volume <= 0.001) return
+    const buf = this.samples.get(name)
+    if (!buf) {
+      this.preload(name)
+      return
+    }
+    if (buf === 'loading' || buf === 'fail') return
+    const now = ctx.currentTime
+    if (gap > 0 && now - (this.sampleAt.get(name) ?? -99) < gap) return
+    this.sampleAt.set(name, now)
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    src.playbackRate.value = 0.96 + Math.random() * 0.08
+    const g = ctx.createGain()
+    g.gain.value = Math.min(1.6, gain) * 1.5
+    src.connect(g)
+    g.connect(this.master)
+    src.start()
+  }
+
   setMusicTheme(id: string) {
     if (id === this.musicTheme) return
     this.musicTheme = id
@@ -346,6 +391,10 @@ export class AudioBus {
 
   /** Bir ırkın sesi: saldırı çığlığı, acı, ölüm. Çok sık çalmasın diye saniyede ~8 sesle sınırlı. */
   voice(race: string, kind: 'attack' | 'hurt' | 'die', gain = 1) {
+    if (race === 'gariban') {
+      this.oink(gain, kind)
+      return
+    }
     if (!this.ctx || gain < 0.05) return
     const t = this.now()
     if (t - this.voiceT > 1) {
@@ -403,6 +452,74 @@ export class AudioBus {
   }
 
   /** Irka özgü saldırı sesi (gövde biçimine göre). Yancılarda daha ince ve kısık. */
+  /** Domuz homurtusu (Garibanlar): burundan, kısa, pürüzlü "oink". Sentezlenir; dosya gerekmez. */
+  oinkCount = 0
+  oink(gain = 1, kind: 'attack' | 'hurt' | 'die' = 'attack') {
+    this.oinkCount++
+    const ctx = this.ctx
+    if (!ctx || !this.master || gain < 0.05) return
+    const t = ctx.currentTime
+    const n = kind === 'die' ? 3 : kind === 'hurt' ? 2 : 1
+    for (let i = 0; i < n; i++) {
+      const t0 = t + i * (kind === 'die' ? 0.22 : 0.15)
+      const len = kind === 'die' ? 0.26 : 0.17
+      const base = (kind === 'hurt' ? 270 : kind === 'die' ? 170 - i * 25 : 200) * (0.9 + Math.random() * 0.2)
+      const o = ctx.createOscillator()
+      o.type = 'sawtooth'
+      o.frequency.setValueAtTime(base * 1.3, t0)
+      o.frequency.exponentialRampToValueAtTime(base * 0.68, t0 + len)
+      // Pürüz: hızlı genlik titreşimi (burun sesi).
+      const am = ctx.createGain()
+      am.gain.value = 0.55
+      const lfo = ctx.createOscillator()
+      lfo.frequency.value = 34 + Math.random() * 10
+      const lg = ctx.createGain()
+      lg.gain.value = 0.45
+      lfo.connect(lg)
+      lg.connect(am.gain)
+      const f1 = ctx.createBiquadFilter()
+      f1.type = 'bandpass'
+      f1.frequency.value = 820
+      f1.Q.value = 3.5
+      const f2 = ctx.createBiquadFilter()
+      f2.type = 'bandpass'
+      f2.frequency.value = 1650
+      f2.Q.value = 5
+      const env = ctx.createGain()
+      env.gain.setValueAtTime(0.0001, t0)
+      env.gain.exponentialRampToValueAtTime(0.32 * Math.min(1.4, gain), t0 + 0.018)
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + len)
+      o.connect(am)
+      am.connect(f1)
+      am.connect(f2)
+      f1.connect(env)
+      f2.connect(env)
+      env.connect(this.master)
+      o.start(t0)
+      o.stop(t0 + len + 0.03)
+      lfo.start(t0)
+      lfo.stop(t0 + len + 0.03)
+      // Kısa burun hırıltısı.
+      if (this.noise) {
+        const ns = ctx.createBufferSource()
+        ns.buffer = this.noise
+        const nf = ctx.createBiquadFilter()
+        nf.type = 'bandpass'
+        nf.frequency.value = 1300
+        nf.Q.value = 1.4
+        const ng = ctx.createGain()
+        ng.gain.setValueAtTime(0.0001, t0)
+        ng.gain.exponentialRampToValueAtTime(0.12 * Math.min(1.4, gain), t0 + 0.01)
+        ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09)
+        ns.connect(nf)
+        nf.connect(ng)
+        ng.connect(this.master)
+        ns.start(t0, Math.random())
+        ns.stop(t0 + 0.1)
+      }
+    }
+  }
+
   attackFx(form: string, gain = 1, small = false) {
     if (!this.ctx || gain < 0.05) return
     const t = this.now()

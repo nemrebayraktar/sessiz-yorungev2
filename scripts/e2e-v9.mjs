@@ -58,8 +58,9 @@ for (const id of ids) {
     s.place(p.x + (0.3 / n) * (p.r + 2.6), p.y + (0.9 / n) * (p.r + 2.6), p.z + (0.3 / n) * (p.r + 2.6))
     s.hold(false)
     await new Promise((r) => setTimeout(r, 400))
+    // Yazılımsal GL'de kare seyrek: tuş, en az bir kare görülene (ya da inilene) kadar basılı tutulur.
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyL' }))
-    await new Promise((r) => setTimeout(r, 120))
+    for (let i = 0; i < 30 && s.snap().layer !== 'foot'; i++) await new Promise((r) => setTimeout(r, 100))
     window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyL' }))
     const layer = s.snap().layer
     if (layer === 'foot') s.board()

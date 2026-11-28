@@ -19,6 +19,9 @@ const BLOCK = new Set([
   'KeyV',
   'KeyZ',
   'Tab',
+  'Digit0',
+  'Digit9',
+  'Digit8',
   'Digit7',
   'Digit6',
   'Digit5',
@@ -139,6 +142,11 @@ export class Input {
 
   pressed(code: string) {
     return this.just.has(code)
+  }
+
+  /** Bu karede basılan tuşu "kullanıldı" say (başka bir sistem aynı tuşa tepki vermesin). */
+  consume(code: string) {
+    this.just.delete(code)
   }
 
   anyPressed() {

@@ -4,7 +4,7 @@ import { chromium } from 'playwright'
 const errors = []
 const browser = await chromium.launch({
   headless: true,
-  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-background-timer-throttling'],
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-background-timer-throttling', '--js-flags=--expose-gc'],
 })
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`))
@@ -25,7 +25,8 @@ await page.evaluate(() => window.__sessiz.tutorial(false, false))
 const sigs = new Set()
 for (const id of ['kizil', 'soluk', 'proxima', 'alpha']) {
   await page.evaluate((u) => window.__sessiz.jump(u), id)
-  await page.waitForFunction((u) => window.__sessiz.snap().universe === u && !window.__sessiz.snap().fading, id)
+  await page.waitForFunction((u) => window.__sessiz.snap().universe === u && !window.__sessiz.snap().fading, id, { timeout: 90000 })
+  await page.evaluate(() => window.gc?.())
   const names = await page.evaluate(() => window.__sessiz.snap().planets.map((p) => p.name).join('|'))
   sigs.add(names)
 }

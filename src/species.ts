@@ -8,7 +8,7 @@ import { originById, type OriginId, type PlanetDef, type Village } from './origi
 export type Look = CreatureLook & { name: string }
 
 const ORIGIN_LOOKS: Record<OriginId, Look> = {
-  earth: { id: 'earth', name: 'Dünya insanı', form: 'astronaut', style: 'walk', body: 0x5a86c8, skin: 0xffe1c4 },
+  earth: { id: 'earth', name: 'Dünya insanı', form: 'astronaut', style: 'walk', body: 0x5a86c8, skin: 0xffe1c4, gender: 'm' },
   mars: { id: 'mars', name: 'Eski Marslı', form: 'colonist', style: 'walk', body: 0xc45a32, skin: 0xf0c8a8 },
   proxima: { id: 'proxima', name: 'Gölge', form: 'shade', style: 'stalk', body: 0x2a1426 },
   alpha: { id: 'alpha', name: 'Koca kafa', form: 'bighead', style: 'purple', body: 0x8d5ae0, skin: 0xd2b0ff },
@@ -21,7 +21,9 @@ const ORIGIN_LOOKS: Record<OriginId, Look> = {
 
 
 /** Garibanlar: her sistemde boş gezegenleri koruyan tek tip yerli tür (uzay çöpçüleri). */
-export const GARIBAN_LOOK: Look = { id: 'gariban', name: 'Gariban', form: 'gariban', style: 'waddle', body: 0x7a8a6a, skin: 0xb8e0a0 }
+export const GARIBAN_LOOK: Look = { id: 'gariban', name: 'Gariban', form: 'gariban', style: 'waddle', body: 0xf2b6b0, skin: 0xf2b6b0 }
+/** Gariban Ağası: her Gariban gezegeninde bir tane, reis. */
+export const GARIBAN_BOSS_LOOK: Look = { id: 'gariban', name: 'Gariban Ağası', form: 'garibanBoss', style: 'waddle', body: 0xeaa49e, skin: 0xeaa49e }
 
 /** Tombişler: Altınların kuzenleri. Soluk Derin'in iki gezegeninde yaşarlar; oynanmaz, yerli olarak savunur. */
 export const CHERUB_LOOK: Look = { id: 'cherub', name: 'Tombiş', form: 'cherub', style: 'float', body: 0xf2c860, skin: 0xffd9c2 }
@@ -54,6 +56,11 @@ const VILLAGE_ORIGIN: Partial<Record<Village, OriginId>> = {
   mars: 'mars',
   gold: 'kepler452',
   shadow: 'proxima',
+}
+
+/** Dünya insanının cinsiyeti (seçim ekranından). */
+export function setHumanGender(g: 'm' | 'f') {
+  ORIGIN_LOOKS.earth.gender = g
 }
 
 export function originLook(id: OriginId): Look {

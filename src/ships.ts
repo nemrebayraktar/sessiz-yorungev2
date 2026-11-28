@@ -46,7 +46,7 @@ export type ShipStyle = {
 }
 
 export const SHIP_STYLE: Record<string, ShipStyle> = {
-  earth: { hull: 0xd9dee8, trim: 0x2a3446, neon: 0x4fb8ff, plume: 0x8fd0ff, engine: [0.42, 0, 2.2] },
+  earth: { hull: 0xd9dee8, trim: 0x2a3446, neon: 0x4fb8ff, plume: 0x8fd0ff, engine: [0.5, -0.02, 2.3] },
   mars: { hull: 0x7a3628, trim: 0x2a120c, neon: 0xff7a2a, plume: 0xff8a4a, engine: [0.35, 0, 2.5] },
   proxima: { hull: 0x1a1018, trim: 0x0a0608, neon: 0xff2a6a, plume: 0xff5a8a, engine: [0.2, 0, 2.4] },
   alpha: { hull: 0x3b2a5e, trim: 0x1c1430, neon: 0xc07aff, plume: 0xd2b0ff, engine: [0.5, -0.05, 2.0] },
@@ -152,32 +152,116 @@ function navLight(x: number, y: number, z: number, color: number) {
 }
 
 function earthShip(st: ShipStyle) {
+  // Dünya: ayrıntılı çift deltalı keşif avcısı — katmanlı gövde, hava alıkları, kanat ucu podları,
+  // çift eğik kuyruk, çerçeveli kokpit, burun sensörü, roket askıları, mavi şerit ve üç motor.
   const g = new Group()
   const hull = hullMat(st.hull, 0.65, 0.3)
+  const panel = hullMat(0xb8c0cc, 0.7, 0.36)
   const dark = hullMat(st.trim, 0.8, 0.4)
+  const stripe = hullMat(0x2a6ad8, 0.5, 0.35)
   const neon = neonMat(st.neon)
-  const pts = [0.02, 0.22, 0.42, 0.5, 0.52, 0.46, 0.36].map((r, i) => new Vector2(r, -2.3 + i * 0.72))
-  const body = new Mesh(new LatheGeometry(pts, 18), hull)
+  const warm = neonMat(0xffb24a, 1.6)
+  // Gövde: uzun lathe + üst sırt + alt karın.
+  const pts = [0.02, 0.2, 0.38, 0.48, 0.52, 0.5, 0.44, 0.34].map((r, i) => new Vector2(r, -2.6 + i * 0.68))
+  const body = new Mesh(new LatheGeometry(pts, 24), hull)
   body.rotation.x = -Math.PI / 2
   body.rotation.z = Math.PI
-  body.scale.set(1, 0.72, 1)
-  const canopy = new Mesh(new SphereGeometry(0.34, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), glassMat(0x6ac8ff))
-  canopy.scale.set(1, 0.7, 1.9)
-  canopy.position.set(0, 0.24, -0.9)
-  const wl = wing([[0.35, -0.6], [2.2, 1.0], [2.3, 1.5], [0.4, 1.4]], 0.08, hull)
+  body.scale.set(1, 0.7, 1)
+  const spine = new Mesh(new BoxGeometry(0.34, 0.18, 2.6), panel)
+  spine.position.set(0, 0.34, 0.35)
+  const belly = new Mesh(new BoxGeometry(0.62, 0.16, 2.4), dark)
+  belly.position.set(0, -0.32, 0.2)
+  // Burun sensörü ve konisi.
+  const probe = new Mesh(new CylinderGeometry(0.015, 0.03, 0.7, 6), panel)
+  probe.rotation.x = Math.PI / 2
+  probe.position.set(0, 0, -2.95)
+  const tip = new Mesh(new SphereGeometry(0.05, 8, 6), warm)
+  tip.position.set(0, 0, -3.3)
+  // Kokpit: cam + çerçeve kaburgaları.
+  const canopy = new Mesh(new SphereGeometry(0.34, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), glassMat(0x6ac8ff))
+  canopy.scale.set(1, 0.72, 2.1)
+  canopy.position.set(0, 0.24, -1.05)
+  for (const z of [-1.5, -1.05, -0.6]) {
+    const rib = new Mesh(new TorusGeometry(0.3, 0.025, 6, 16, Math.PI), dark)
+    rib.position.set(0, 0.24, z)
+    rib.scale.set(1.05, 0.75, 1)
+    g.add(rib)
+  }
+  // Hava alıkları (kokpitin iki yanında).
+  for (const s of [1, -1]) {
+    const intake = new Mesh(new BoxGeometry(0.26, 0.3, 0.9), panel)
+    intake.position.set(0.5 * s, -0.04, -0.35)
+    const mouth = new Mesh(new BoxGeometry(0.2, 0.22, 0.05), neonMat(0x1a2a40, 1))
+    mouth.position.set(0.5 * s, -0.04, -0.81)
+    g.add(intake, mouth)
+  }
+  // Çift delta kanat: ana kanat + önde kanard + kanat ucu podu + flap.
+  const wl = wing([[0.4, -0.7], [2.4, 0.9], [2.55, 1.55], [0.45, 1.45]], 0.08, hull)
   const wr = wl.clone()
   wr.scale.x = -1
-  const fin = wing([[0, 0.4], [0, 1.6], [0.9, 1.8], [0.5, 0.9]], 0.06, dark)
-  fin.rotation.z = Math.PI / 2
-  fin.position.set(0.03, 0.25, 0)
-  g.add(body, canopy, wl, wr, fin)
+  const cl = wing([[0.42, -1.6], [1.05, -1.05], [1.05, -0.8], [0.45, -0.95]], 0.05, panel)
+  const cr = cl.clone()
+  cr.scale.x = -1
+  g.add(body, spine, belly, probe, tip, canopy, wl, wr, cl, cr)
   for (const s of [1, -1]) {
-    g.add(strip(0.4 * s, 0.1, -0.55, 2.22 * s, 0.1, 1.02, neon))
-    g.add(strip(2.3 * s, 0.1, 1.05, 2.3 * s, 0.1, 1.5, neon))
-    g.add(engine(0.42 * s, 0, 1.75, 0.26, dark, neon, st.neon))
-    g.add(navLight(2.32 * s, 0.12, 1.5, s > 0 ? 0x5aff8a : 0xff5a5a))
+    // Kanat üstü mavi şerit ve panel çizgileri.
+    const st1 = wing([[0.6 * s, -0.2], [2.2 * s, 1.05], [2.25 * s, 1.2], [0.6 * s, 0.05]], 0.02, stripe)
+    st1.position.y = 0.06
+    if (s < 0) st1.scale.x = 1
+    g.add(st1)
+    g.add(strip(0.45 * s, 0.11, -0.62, 2.38 * s, 0.11, 0.92, neon))
+    g.add(strip(2.55 * s, 0.11, 0.95, 2.55 * s, 0.11, 1.55, neon))
+    // Kanat ucu podu: silah namlusu + seyir ışığı.
+    const pod = new Mesh(new CylinderGeometry(0.08, 0.1, 1.2, 10), dark)
+    pod.rotation.x = Math.PI / 2
+    pod.position.set(2.6 * s, 0.05, 0.95)
+    const barrel = new Mesh(new CylinderGeometry(0.03, 0.03, 0.5, 6), panel)
+    barrel.rotation.x = Math.PI / 2
+    barrel.position.set(2.6 * s, 0.05, 0.15)
+    g.add(pod, barrel)
+    g.add(navLight(2.6 * s, 0.16, 1.55, s > 0 ? 0x5aff8a : 0xff5a5a))
+    // Flap: kanat arka kenarında koyu şerit.
+    const flap = new Mesh(new BoxGeometry(1.5, 0.05, 0.16), dark)
+    flap.position.set(1.45 * s, 0.03, 1.5)
+    g.add(flap)
+    // Roket askısı ve iki roket.
+    const pylon = new Mesh(new BoxGeometry(0.06, 0.16, 0.5), dark)
+    pylon.position.set(1.3 * s, -0.1, 0.5)
+    g.add(pylon)
+    for (const dz of [0, 0]) {
+      const mis = new Mesh(new CylinderGeometry(0.05, 0.05, 0.9, 8), panel)
+      mis.rotation.x = Math.PI / 2
+      mis.position.set(1.3 * s, -0.24, 0.45 + dz)
+      const head = new Mesh(new ConeGeometry(0.05, 0.16, 8), warm)
+      head.rotation.x = -Math.PI / 2
+      head.position.set(1.3 * s, -0.24, -0.08 + dz)
+      g.add(mis, head)
+    }
+    // Çift eğik kuyruk.
+    const fin = wing([[0, 0.5], [0, 1.75], [0.95, 2.0], [0.55, 1.0]], 0.05, panel)
+    fin.rotation.z = Math.PI / 2 - s * 0.38
+    fin.position.set(0.32 * s, 0.28, 0)
+    g.add(fin)
+    g.add(strip(0.32 * s + s * 0.2, 0.75, 1.35, 0.32 * s + s * 0.38, 1.15, 1.95, neon, 0.035))
+    // Yan motorlar.
+    g.add(engine(0.5 * s, -0.02, 1.85, 0.24, dark, neon, st.neon))
+    // Manevra iticileri (burunda küçük).
+    const rcs = new Mesh(new BoxGeometry(0.06, 0.06, 0.06), warm)
+    rcs.position.set(0.3 * s, 0.05, -1.9)
+    g.add(rcs)
   }
-  g.add(strip(0, 0.32, -0.2, 0, 0.32, 1.2, neon, 0.04))
+  // Orta motor (büyük) ve sırt şeridi.
+  g.add(engine(0, 0.18, 2.0, 0.3, dark, neon, st.neon))
+  g.add(strip(0, 0.44, -0.3, 0, 0.44, 1.4, neon, 0.04))
+  // Gövde yanında amblem: mavi daire + beyaz yıldız.
+  for (const s of [1, -1]) {
+    const badge = new Mesh(new CylinderGeometry(0.13, 0.13, 0.02, 16), stripe)
+    badge.rotation.z = Math.PI / 2
+    badge.position.set(0.47 * s, 0.08, 0.35)
+    const star = new Mesh(new OctahedronGeometry(0.06), neonMat(0xffffff, 1.4))
+    star.position.set(0.49 * s, 0.08, 0.35)
+    g.add(badge, star)
+  }
   return { g, spin: [] as Spin[] }
 }
 
