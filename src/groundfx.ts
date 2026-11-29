@@ -23,7 +23,8 @@ type Saved = { mat: MeshStandardMaterial; color: Color; intensity: number }
 export class RigFlash {
   private items = new Map<Object3D, { saved: Saved[]; t: number }>()
 
-  flash(root: Object3D, hex: number, dur = 0.16) {
+  /** Vuruş parlaması: kısa, ölçülü (eskiden 2,2 şiddetle beyaz yanıp bloom'la ekranı kaplıyordu). */
+  flash(root: Object3D, hex: number, dur = 0.16, power = 0.75) {
     let item = this.items.get(root)
     if (!item) {
       const saved: Saved[] = []
@@ -39,7 +40,7 @@ export class RigFlash {
     item.t = dur
     for (const s of item.saved) {
       s.mat.emissive.setHex(hex)
-      s.mat.emissiveIntensity = 2.2
+      s.mat.emissiveIntensity = power
     }
   }
 

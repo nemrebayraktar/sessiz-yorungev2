@@ -1059,3 +1059,5 @@ body.foot-hud .bars .track.shield {
 }
 .up-repair { margin: 6px 0 10px; }
 .up-repair button { width: 100%; }
+
+body.fin-giant #cine-skip { display: none; }

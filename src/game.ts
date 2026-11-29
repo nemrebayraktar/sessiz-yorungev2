@@ -178,6 +178,23 @@ const TIPS = [
 type Mode = 'intro' | 'title' | 'select' | 'map' | 'combat' | 'upgrade' | 'pause' | 'gameover'
 type UpId = 'hull' | 'shield' | 'weapon' | 'engine' | 'stealth'
 type FleetState = 'patrol' | 'hunt' | 'search' | 'leave'
+/** Seni yere kadar izleyen filo (bölünmeden önceki hâli). */
+type Pursuit = { faction: OriginId; n: number; crew: number; threat: number }
+/** Yanına inmiş düşman gemisi ve mürettebatı. */
+type Party = {
+  id: number
+  planetId: string
+  universe: string
+  faction: OriginId
+  root: THREEGroup
+  ldir: Vector3
+  t: number
+  phase: 'down' | 'parked'
+  crew: number
+  live: number
+  threat: number
+  empty?: boolean
+}
 type CamMode = 'chase' | 'cockpit'
 
 type Fleet = {
@@ -200,6 +217,8 @@ type Fleet = {
   offset?: Vector3
   /** İnişte yörüngeye çekilen savaş filosu; kalkınca yeniden saldırır. */
   stashed?: boolean
+  /** Filodaki toplam mürettebat (yere inen gemiler bu kadar asker indirir; ölenler geri gelmez). */
+  crew?: number
   /** Filonun ırkı (diplomasi ve karşılaşma diyaloğu için). */
   faction?: OriginId
   /** Karşılaşma diyaloğu yapıldı mı. */
@@ -330,6 +349,7 @@ type Local = {
 }
 
 type FinEvent = { kind: 'flip' | 'found' | 'pact' | 'betray'; uid: UniId; a: OriginId; b: OriginId | null; planet: string; color: number }
+type Object3D = import("three").Object3D
 type Vignette = {
   group: Group
   O: Vector3
@@ -338,6 +358,11 @@ type Vignette = {
   ships: { obj: Group; att: boolean; r: number; w: number; ph: number; tilt: Quaternion; alive: boolean; die: number; fall: Vector3 | null; col: number }[]
   units: { rig: Rig; att: boolean; alive: boolean; hits: number; down: number; col: number }[]
   domes: Mesh[]
+  /** Yer sahnesi: savunanın üssü, anıtı, taretleri; el değişince yükselen yeni anıt. */
+  base?: Group
+  landmark?: Object3D
+  turrets: Object3D[]
+  rise?: Object3D
   flipped: boolean
   fireT: number
   tracers: LineSegments | null
@@ -1338,6 +1363,7 @@ class Game {
       this.updateShipGround(dt)
     }
     this.updateGroundWar(dt)
+    this.updateParties(dt)
     this.pumpCatalog()
     const sample = this.sampleTime(this.pos)
     this.tf = sample.tf
@@ -2116,7 +2142,8 @@ class Game {
     fleet.talked = true
     const p = PERSONA[fac]
     this.domSet('enc-race', `${factionName(fac)} · ${fleet.count} gemi`)
-    this.racePreview(first ? fac : null)
+    // Irkın görüntüsü her konuşmada (yalnız ilk karşılaşmada değil).
+    this.racePreview(fac)
     {
       // İlk karşılaşma: ırk tanıtım kartı (gelişmişlik, gemiler, savaş biçimi, caydırıcı yetenek).
       const w = WAR[fac]
@@ -3460,6 +3487,37 @@ class Game {
     this.snapCamera = true
   }
 
+  /** Tanıdığın ırk (karşılaştın ya da adını öğrendin): ırklar arası haberler yalnız tanıdıkların için gelir. */
+  knownRace(f: OriginId | null | undefined) {
+    return Boolean(f && (f === this.originId || this.raceSeen.has(f) || this.relOf(f).known))
+  }
+  /** Barışta (ya da gergin ama savaşta olmayan) bir ırka saldırırsan barış bozulur: artık savaştasınız. */
+  breakPeace(f: OriginId | undefined) {
+    if (!f || f === this.originId || this.finLog) return
+    const r = this.relOf(f)
+    if (stance(r) === 'savaş') return
+    r.known = true
+    r.rel = Math.min(r.rel, -70)
+    r.cool = 0
+    this.audio.warning()
+    this.toast(`${factionName(f)} ile barışı bozdun: artık savaştasınız!`)
+    this.feed('⚔', `${factionName(f)} ile barış bozuldu: savaştasınız`, 'bad')
+  }
+
+  /** "X, Y'ye savaş açtı" haberi: iki ırkı da tanıyorsan, çift başına bir kez. */
+  warNews = new Set<string>()
+  private warDeclared(a: OriginId, b: OriginId, where: string) {
+    if (this.finLog || !this.knownRace(a) || !this.knownRace(b)) return
+    const key = `${a}>${b}`
+    if (this.warNews.has(key)) return
+    this.warNews.add(key)
+    const ra = stance(this.relOf(a))
+    const rb = stance(this.relOf(b))
+    const note = (n: string, st: string) => (st === 'savaş' ? `${n} ile savaştasın` : st === 'barış' || st === 'ittifak' ? `${n} ile barıştasın` : '')
+    const extra = [note(factionName(a), ra), note(factionName(b), rb)].filter(Boolean).join(', ')
+    this.feed('⚔', `${factionName(a)}, ${factionName(b)} halkına savaş açtı (${where})${extra ? ` · ${extra}` : ''}`, 'info')
+  }
+
   /** Bir ırkla ilk karşılaşma (nasıl olursa olsun: savaş, üslerini görmek, filo çatışması, çıkarma): katalog kartı
    *  görüntüsüyle açılır (okurken dünya bekler). Konuşma diyaloğundaysan katalog diyalogun içinde zaten var. */
   private meetRace(fac: OriginId | undefined, how: string) {
@@ -3493,6 +3551,8 @@ class Game {
   }
 
   private showStory(eyebrow: string, text: string, button: string, who: OriginId | 'gariban' | null = null) {
+    // Kara deliğe düşerken (final ya da spagettileşme) hiçbir bilgi kartı açılmaz.
+    if (this.fall) return
     if (this.mode === 'map') this.input.exitLock()
     const shot = document.getElementById('story-shot') as HTMLCanvasElement | null
     if (shot) {
@@ -4267,12 +4327,13 @@ class Game {
     const key = [fa, rival.faction].sort().join('|')
     if (!this.duelSeen.has(key) && fleet.pos.distanceTo(this.pos) < 700) {
       this.duelSeen.add(key)
-      this.feed('⚔', `${factionName(fa)} ile ${factionName(rival.faction)} filoları çatışıyor`, 'info')
+      // Gözünün önündeyse (400) ırkları tanırsın ve haber gelir; uzaktaysa yalnız tanıdığın ırklar için.
       if (fleet.pos.distanceTo(this.pos) < 400) {
         this.meetRace(fa, 'Filoları başka bir ırkla çatışırken gördün.')
         this.meetRace(rival.faction, 'Filoları başka bir ırkla çatışırken gördün.')
+        this.toast(`${factionName(fa)} ve ${factionName(rival.faction)} filoları birbirine girdi!`)
       }
-      if (fleet.pos.distanceTo(this.pos) < 400) this.toast(`${factionName(fa)} ve ${factionName(rival.faction)} filoları birbirine girdi!`)
+      if (this.knownRace(fa) && this.knownRace(rival.faction)) this.feed('⚔', `${factionName(fa)} ile ${factionName(rival.faction)} filoları çatışıyor`, 'info')
     }
     fleet.duelT = (fleet.duelT ?? Math.random() * 0.8) - worldDt
     if (fleet.duelT > 0 || bd > 140) return true
@@ -4591,11 +4652,12 @@ class Game {
         this.killShot(shot)
         continue
       }
-      if (shot.age < 0.04) continue
+      // Yerdeki hedefler ve gezegen ilk karelerden itibaren denetlenir (yakın hedefte hızlı lazer içinden geçmesin).
       if (shot.friendly && (this.hitOutpost(shot) || this.hitNatives(shot))) {
         this.killShot(shot)
         continue
       }
+      if (shot.age < 0.04 && !this.shotPlanet(shot)) continue
       // Gezegene çarpan mermi içinden geçmez: yere vurur; füze ve plazma patlayıp alev alır.
       {
         const ground = this.shotPlanet(shot)
@@ -5345,6 +5407,8 @@ class Game {
     document.body.classList.toggle('on-foot', onFoot)
     document.body.classList.toggle('cockpit', cockpit && (this.mode === 'map' || this.mode === 'combat' || this.mode === 'pause'))
     document.body.classList.toggle('paused', this.mode === 'pause')
+    // Büyük final geçilemez: "geç" ipucu gösterilmez.
+    document.body.classList.toggle('fin-giant', Boolean(this.fall?.giant))
     this.dom.hud.classList.toggle('hidden', !flight)
     this.dom.intro.classList.toggle('hidden', this.mode !== 'intro')
     this.dom.title.classList.toggle('hidden', this.mode !== 'title')
@@ -5379,6 +5443,8 @@ class Game {
       this.combatCount = 0
       this.combatThreat = 0
     }
+    if (fresh) this.combatCrew = null
+    if (fleet.crew !== undefined) this.combatCrew = (this.combatCrew ?? 0) + fleet.crew
     this.combatCount += fleet.count
     this.combatThreat = Math.max(this.combatThreat, fleet.threat)
     const at = fleet.pos.clone()
@@ -5729,11 +5795,13 @@ class Game {
     this.raceSeen.clear()
     this.wingLeft.clear()
     this.duelSeen.clear()
+    this.warNews.clear()
     this.botStock = {}
     this.catalogQueue = []
     this.endGroundWar()
     this.colonyRoster.clear()
     this.clearStrafe()
+    this.clearParties()
     this.darkForestOn = false
     this.mined.clear()
     this.regrow.clear()
@@ -7277,13 +7345,35 @@ class Game {
     }
     type Body = { x: number; y: number; r: number; p?: Planet; h?: Hole }
     const bodies: Body[] = []
-    for (const p of this.planets) {
-      const q = proj(p.pos)
-      bodies.push({ ...q, r: p.def.heat ? 16 : clamp(6 + p.def.radius * 0.07, 7, 22), p })
+    // Geniş yerleşim: her gövde gerçek yönünde kalır ama uzaklığı SIRASINA göre eşit halkalara dağıtılır,
+    // böylece iç gezegenler/aylar merkezde yığılmaz; harita tüm tuvali kullanır.
+    const order: { v: Vector3; r: number; p?: Planet; h?: Hole }[] = []
+    for (const p of this.planets) order.push({ v: p.pos, r: p.def.heat ? 16 : clamp(6 + p.def.radius * 0.07, 7, 22), p })
+    for (const h of this.holes) order.push({ v: h.pos, r: h.kind === 'hole' ? 16 : 10, h })
+    const ringed = order.filter((o) => !o.p?.def.heat).sort((a, b) => Math.hypot(a.v.x - cx0, a.v.z - cz0) - Math.hypot(b.v.x - cx0, b.v.z - cz0))
+    const nR = Math.max(1, ringed.length)
+    const rank = new Map<object, number>()
+    ringed.forEach((o, i) => rank.set(o, 0.2 + (0.8 * (i + 1)) / nR))
+    for (const o of order) {
+      if (o.p?.def.heat) {
+        const q = proj(o.v)
+        bodies.push({ ...q, r: o.r, p: o.p })
+        continue
+      }
+      const dx = o.v.x - cx0
+      const dz = o.v.z - cz0
+      const a = Math.hypot(dx, dz) < 1e-3 ? 0 : Math.atan2(dz, dx)
+      const f = rank.get(o) ?? 1
+      bodies.push({ x: W / 2 + Math.cos(a) * f * RX, y: H / 2 + Math.sin(a) * f * RY, r: o.r, p: o.p, h: o.h })
     }
-    for (const h of this.holes) {
-      const q = proj(h.pos)
-      bodies.push({ ...q, r: h.kind === 'hole' ? 16 : 10, h })
+    // Yörünge halkaları (silik): sıranın okunmasını kolaylaştırır.
+    ctx.strokeStyle = 'rgba(200,190,160,0.10)'
+    ctx.lineWidth = 1
+    for (const o of ringed) {
+      const f = rank.get(o) ?? 1
+      ctx.beginPath()
+      ctx.ellipse(W / 2, H / 2, f * RX, f * RY, 0, 0, Math.PI * 2)
+      ctx.stroke()
     }
     // Çok yakın gövdeleri ayır (yalnız çizimde): birbirini itip en az 34 piksel boşluk bırakırlar.
     for (let it = 0; it < 24; it++) {
@@ -7294,7 +7384,7 @@ class Game {
           let dx = B.x - A.x
           let dy = B.y - A.y
           let d = Math.hypot(dx, dy)
-          const need = A.r + B.r + 44
+          const need = A.r + B.r + 70
           if (d >= need) continue
           if (d < 0.01) {
             dx = 1
@@ -7473,7 +7563,7 @@ class Game {
   /** Harita sekmesi: gezegen (yayayken), sistem (gemide), galaksi. */
   private mapTabNow: 'planet' | 'sys' | 'net' = 'sys'
   private mapRefreshT = 0
-  private mapTab(tab: 'planet' | 'sys' | 'net') {
+  mapTab(tab: 'planet' | 'sys' | 'net') {
     if (tab === 'planet' && !(this.layer === 'foot' && this.footPlanet)) tab = 'sys'
     this.mapTabNow = tab
     for (const b of document.querySelectorAll<HTMLButtonElement>('#map-tabs button')) {
@@ -7594,7 +7684,7 @@ class Game {
     this.domSet('pmap-legend', 'Ortada sen; yukarısı baktığın yön, kenar gezegenin tam karşı tarafı. ⌂ üs · ▲ kara tareti · ✦ hava savunma · ⛏ maden · ◆ kristal · ✈ gemin · yeşil ekibin · kırmızı düşman · turuncu yerli.')
   }
 
-  private openMap() {
+  openMap() {
     this.mapTab(this.layer === 'foot' && this.footPlanet ? 'planet' : 'sys')
     const list = must<HTMLDivElement>('map-list')
     list.innerHTML = ''
@@ -8583,6 +8673,9 @@ class Game {
     const side = new Vector3().crossVectors(dir, up).normalize()
     up.crossVectors(side, dir).normalize()
     const ships = [this.visual.root, ...this.escorts.filter((e) => e.visible)]
+    // Açık bilgi kartı/katalog kapanır: düşüşün önüne geçmesin.
+    document.getElementById('story')?.classList.add('hidden')
+    this.catalogQueue.length = 0
     this.fall = {
       hole, t: 0, giant, r0, dir, side, up, ships, base: ships.map((s) => s.scale.x),
       dust: null, dustR: null, dustA: null, dustH: null, dustV: null,
@@ -8614,7 +8707,8 @@ class Game {
     this.cineTap = false
     f.t += dt
     if (f.giant) {
-      this.tickFinale(dt, skip)
+      // Büyük final geçilemez (yalnız testte hızlandırılabilir): bir tıkla iki sahne atlanmasın.
+      this.tickFinale(dt, skip && this.finSkipTest)
       return
     }
     const T = 6.2
@@ -8800,13 +8894,23 @@ class Game {
     return Math.round(70 * Math.pow(2.7, i) + Math.random() * 30 * (i + 1))
   }
 
+  /** Test: finali hızlandırmaya izin (oyunda geçilemez). */
+  finSkipTest = false
+  /** Montaj sahnelerinin süresi: zaman hızlandıkça kısalır (6,6 sn'den 3,6 sn'ye). */
+  finVigDur(i: number) {
+    return Math.max(3.6, 6.6 - i * 0.5)
+  }
+  finVigStart(i: number) {
+    let t = 0
+    for (let j = 0; j < i; j++) t += this.finVigDur(j)
+    return t
+  }
   private tickFinale(dt: number, skip: boolean) {
     const f = this.fall
     if (!f) return
     f.stageT += dt
     const h = f.hole
     const SHORE = 8.5
-    const VIG = 5.6
     const END = 15
     if (f.stage === 0) {
       if (skip) f.stageT = SHORE
@@ -8829,8 +8933,9 @@ class Game {
       return
     }
     if (f.stage === 1) {
-      const i = Math.floor(f.stageT / VIG)
-      if (skip) f.stageT = (Math.floor(f.stageT / VIG) + 1) * VIG
+      let i = 0
+      while (i < f.events.length && f.stageT >= this.finVigStart(i + 1)) i++
+      if (skip) f.stageT = this.finVigStart(i + 1)
       if (i >= f.events.length) {
         this.clearVignette()
         this.mapRoot.visible = true
@@ -8845,11 +8950,15 @@ class Game {
         this.mapRoot.visible = false
         for (const s of f.ships) s.visible = false
       }
-      const lt = f.stageT - i * VIG
-      const y0 = i === 0 ? 40 : this.finYearAt(i - 1)
-      f.years = Math.round(lerp(y0, this.finYearAt(i), clamp(lt / VIG, 0, 1)))
+      const VIG = this.finVigDur(i)
+      const lt = f.stageT - this.finVigStart(i)
+      // Yıllar her sahnede katlanarak ve sahne içinde de hızlanarak akar (sağ üstte saat dönerken hikâye sürer).
+      const y0 = Math.max(40, i === 0 ? 40 : this.finYearAt(i - 1))
+      const y1 = Math.max(y0 + 1, this.finYearAt(i))
+      const u = clamp(lt / VIG, 0, 1)
+      f.years = Math.round(y0 * Math.pow(y1 / y0, u * u))
       this.domSet('fin-clock', `Dışarıda geçen zaman · ${fmt(f.years)} yıl`)
-      this.tickVignette(dt, lt / VIG)
+      this.tickVignette(dt, u)
       return
     }
     if (f.stage === 2) {
@@ -8921,7 +9030,11 @@ class Game {
     const sphere = mesh.children[0] as Mesh
     sphere.geometry.dispose()
     sphere.geometry = new SphereGeometry(1, ground ? 96 : 64, ground ? 60 : 40)
-    dressPlanet(mesh, sphere, planetLook(def, ev.uid), hashSeed(def.id) % 997)
+    const look = planetLook(def, ev.uid)
+    dressPlanet(mesh, sphere, look, hashSeed(def.id) % 997)
+    // Uzaydan bakışta oyundaki gibi dağlar, kristaller, ağaçlar da yüzeyde dursun.
+    if (!ground) scatterFeatures(mesh, def, look, hashSeed(def.id) % 997)
+    mesh.userData.def = def
     mesh.scale.setScalar(radius)
     // Güneş yönü sahnenin ışığıyla aynı (yoksa yüzey gece/gündüz karışık ve soluk görünür).
     const u = (sphere.material as MeshStandardMaterial).userData.uniforms as { uSun?: { value: Vector3 } } | undefined
@@ -8958,7 +9071,7 @@ class Game {
     else if (ev.b === this.originId) cap = `${year}. yıl · ${sys}: geride bıraktığın ${ev.planet} üssü düştü. ${aName} senin bayrağını indirdi, halkını kılıçtan geçirdi.`
     else cap = `${year}. yıl · ${sys}: ${aName}, ${bName} elindeki ${ev.planet} gezegenini yaktı, yıktı, aldı.`
     this.fallCap(cap, 100 + i)
-    const v: Vignette = { group: g, O, ground, t: 0, ships: [], units: [], domes: [], flipped: false, fireT: 0, tracers: null, trLife: [], fly: null, camFrom: new Vector3(), camTo: new Vector3(), look: new Vector3(), ev }
+    const v: Vignette = { group: g, O, ground, t: 0, ships: [], units: [], domes: [], turrets: [], flipped: false, fireT: 0, tracers: null, trLife: [], fly: null, camFrom: new Vector3(), camTo: new Vector3(), look: new Vector3(), ev }
     // Ateş izleri (tek çizgi nesnesi, 48 parça).
     const N = 48
     const tg = new BufferGeometry()
@@ -8975,15 +9088,28 @@ class Game {
     if (!ground) {
       // Uzay: gezegen, yıldız, yörüngede kovalaşan iki filo.
       // Olayın geçtiği gerçek gezegen (oyundaki yüzeyi, atmosferi, bulutu ve halkasıyla).
-      g.add(this.vignettePlanet(ev, 60, false))
+      const pm = this.vignettePlanet(ev, 60, false)
+      g.add(pm)
       const star = new Sprite(new SpriteMaterial({ map: glowTexture(), color: starColor(ev.color), transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false }))
       star.position.set(-700, 260, -900)
       star.scale.setScalar(620)
       g.add(star)
+      // Kamera yönündeki yüzeyde savunanın üssü: oyundaki ırk anıtı + taretler (Garibanlarda kulübeler).
       for (let d = 0; d < 5; d++) {
-        const dome = new Mesh(new SphereGeometry(3.2, 12, 8), new MeshBasicMaterial({ color: bCol, fog: false }))
         vO1.set(0.55 + (d - 2) * 0.09, 0.25 + (d % 2) * 0.08, 0.8).normalize()
-        dome.position.copy(vO1).multiplyScalar(59.5)
+        const up = vO1.clone()
+        const q = new Quaternion().setFromUnitVectors(WORLD_UP, up)
+        let obj: Object3D
+        if (d === 2 && ev.b) obj = buildLandmark(ev.b, 3, bCol)
+        else if (ev.b && d % 2 === 1) obj = buildTurret(originLook(ev.b).form, originLook(ev.b).body ?? 0x8a8f9c, d === 1 ? 'hava' : 'kara', 2).root
+        else obj = buildDwelling(ev.b ? originLook(ev.b).form : GARIBAN_LOOK.form, ev.b ? originLook(ev.b).body ?? bCol : 0xb8946a, d)
+        obj.scale.multiplyScalar(d === 2 ? 0.5 : 1.05)
+        obj.quaternion.copy(q)
+        obj.position.copy(up).multiplyScalar(59.6)
+        g.add(obj)
+        // Üssün ışığı (el değiştirince saldıranın rengine döner).
+        const dome = new Mesh(new SphereGeometry(d === 2 ? 1.3 : 0.6, 12, 8), new MeshBasicMaterial({ color: bCol, fog: false }))
+        dome.position.copy(up).multiplyScalar(d === 2 ? 72 : 64)
         g.add(dome)
         v.domes.push(dome)
       }
@@ -9008,12 +9134,57 @@ class Game {
       const planet = this.vignettePlanet(ev, 520, true)
       planet.position.set(0, -520, 0)
       g.add(planet)
-      const core = new Mesh(new CylinderGeometry(1.4, 2.2, 4.5, 12), new MeshStandardMaterial({ color: 0x8a8f9a, metalness: 0.6, roughness: 0.4 }))
-      core.position.set(0, 2.2, -14)
-      const orb = new Mesh(new SphereGeometry(1.3, 14, 10), new MeshBasicMaterial({ color: bCol }))
-      orb.position.set(0, 5.4, -14)
-      g.add(core, orb)
+      // Savunanın gerçek üssü: oyundaki ırk anıtı, iki yanında kara/hava taretleri, arkada evleri.
+      // Garibanlarda reisin büyük kulübesi ve köy evleri.
+      const def = planet.userData.def as PlanetDef | undefined
+      const bLook = ev.b ? originLook(ev.b) : GARIBAN_LOOK
+      const bTint = ev.b ? bLook.body ?? bCol : 0xb8946a
+      const base = new Group()
+      base.position.set(0, 0, -16)
+      g.add(base)
+      v.base = base
+      const lm = ev.b ? buildLandmark(ev.b, 3, bCol) : buildDwelling(GARIBAN_LOOK.form, 0xb8946a, 3)
+      lm.scale.multiplyScalar(ev.b ? 0.5 : 2.2)
+      base.add(lm)
+      v.landmark = lm
+      const orb = new Mesh(new SphereGeometry(0.9, 14, 10), new MeshBasicMaterial({ color: bCol }))
+      orb.position.set(0, ev.b ? 12.5 : 6, 0)
+      base.add(orb)
       v.domes.push(orb)
+      if (ev.b) {
+        for (const [x, z, kind] of [[-9, 4, 'kara'], [9, 4, 'kara'], [-15, -3, 'hava'], [15, -3, 'hava']] as [number, number, 'kara' | 'hava'][]) {
+          const t = buildTurret(bLook.form, bTint, kind, 2)
+          t.root.position.set(x, 0, z)
+          t.root.rotation.y = Math.atan2(-x, 20 - z) // ön tarafa (saldıranlara) bakar
+          t.root.scale.multiplyScalar(1.1)
+          base.add(t.root)
+          v.turrets.push(t.root)
+        }
+      }
+      for (let k = 0; k < 6; k++) {
+        const hx = (k % 2 ? 1 : -1) * (11 + Math.floor(k / 2) * 7)
+        const hz = -8 - (k % 3) * 5
+        const hut = buildDwelling(bLook.form, bTint, k)
+        hut.position.set(hx, 0, hz)
+        hut.rotation.y = Math.random() * Math.PI * 2
+        hut.scale.multiplyScalar(1.6)
+        base.add(hut)
+      }
+      // Yüzey ayrıntısı: o gezegenin renginde kayalar ve bitkiler (yol açık kalır).
+      const pc = def?.color ?? ev.color
+      for (let k = 0; k < 26; k++) {
+        const kind = k % 3 === 0 ? 'plant' : 'rock'
+        let x = (Math.random() - 0.5) * 80
+        if (Math.abs(x) < 8) x += Math.sign(x || 1) * 10
+        const z = -40 + Math.random() * 62
+        // Kameranın kaydığı yolu (sağ ön) boş bırak: önüne dev bitki/kaya çıkmasın.
+        if (Math.hypot(x - 12, z - 12) < 14) continue
+        const poi = buildPoi(kind, pc)
+        poi.position.set(x, kind === 'rock' ? 0.2 : 0, z)
+        poi.rotation.y = Math.random() * 6
+        poi.scale.setScalar(kind === 'rock' ? 0.8 + Math.random() * 2.2 : 1 + Math.random())
+        g.add(poi)
+      }
       const lookOf = (fac: OriginId | null, k: number) => (fac ? originLook(fac) : k === 0 ? GARIBAN_BOSS_LOOK : GARIBAN_LOOK)
       for (let k = 0; k < 6; k++) {
         const rig = buildCreature(lookOf(ev.kind === 'found' ? null : ev.b, k))
@@ -9187,8 +9358,24 @@ class Game {
       v.flipped = true
       const col = v.ev.kind === 'pact' ? WAR[v.ev.a]?.color ?? 0xffffff : WAR[v.ev.a]?.color ?? 0xff6040
       for (const d of v.domes) if (!(d instanceof Sprite)) (d.material as MeshBasicMaterial).color?.set(col)
-      if (v.ground) this.spawnBoom(vO1.set(0, 5.4, -14).add(O), 2.2, 0xffc060)
+      if (v.ground) {
+        this.spawnBoom(vO1.set(0, 6, -16).add(O), 2.6, 0xffc060)
+        // Taretler yıkılır, anıtın yerine saldıranın anıtı yükselir.
+        for (const t of v.turrets) {
+          this.spawnBoom(vO1.copy(t.position).add(v.base?.position ?? vO2.set(0, 0, 0)).add(O), 1.8, 0xff8a40)
+          t.visible = false
+        }
+        if (v.base && v.landmark && v.ev.kind !== 'pact') {
+          v.landmark.visible = false
+          const nl = buildLandmark(v.ev.a, 3, col)
+          nl.scale.multiplyScalar(0.5)
+          nl.position.y = -6
+          v.base.add(nl)
+          v.rise = nl
+        }
+      }
     }
+    if (v.rise && v.rise.position.y < 0) v.rise.position.y = Math.min(0, v.rise.position.y + dt * 5)
   }
 
   private clearVignette() {
@@ -10567,15 +10754,23 @@ class Game {
   }
 
   /** İnerken süren savaş askıya alınır: düşman gemileri yere inmez, yörüngede bekler; kalkınca yeniden saldırır. */
-  private stashSkirmish(planet: Planet, up: Vector3) {
+  private stashSkirmish(planet: Planet, up: Vector3): Pursuit | null {
     const left = this.enemies.filter((e) => e.alive)
     this.clearShots()
-    if (!this.enemies.length) return
+    if (!this.enemies.length) return null
     const small = left.length > 0 && left.every((e) => e.small)
     const threat = Math.max(0, ...left.map((e) => e.threat))
+    const fac = this.combatFaction
+    const crewKnown = this.combatCrew
     this.clearCombat()
     this.skirmish = false
-    if (!left.length) return
+    if (!left.length) return null
+    // Gerçek bir ırk filosu (eğitim/izci/Gariban değil) peşindeyse yörüngede beklemez: bölünür, bir kısmı
+    // havadan saldırır, kalanı iner ve mürettebatını indirir (bkz. followDown).
+    if (fac && this.hostileToPlayer(fac) && !small && !this.garibanFight && !this.scoutFight && !left.some((e) => e.drone || e.human)) {
+      const crew = crewKnown ?? left.reduce((n, e) => n + this.shipCrew(e.giant), 0)
+      return { faction: fac, n: left.length, crew, threat }
+    }
     const at = planet.pos.clone().addScaledVector(up, planet.def.radius + 160)
     const fleet = this.spawnFleet(left.length, threat, at, 'search')
     fleet.small = small
@@ -10587,6 +10782,203 @@ class Game {
     // Yarıda kalan çatışma sürer: yeniden diyalog açılmaz.
     fleet.talked = true
     if (small) this.homePatrols++
+    return null
+  }
+
+  /* ---------- Peşindeki filo yere kadar izler ----------
+     İndiğinde seni kovalayan düşman gemileri ikiye bölünür: yarısı (yukarı yuvarlanır) yanına iner ve içindeki
+     bütün mürettebatı indirir (2 gemi → 1 iner, 3 gemi → 2 iner 1 havada), kalanlar tepende dönüp dalışla tarar.
+     İnen askerler sana koşar, yakınsan yumruk atar. Kalkınca sağ kalanlar koşup gemilerine biner, gemi kalkar
+     ve uzayda yeniden peşine düşer. Kimse yok olmaz: ölen ölür, kalan gemide geri gelir. */
+  combatCrew: number | null = null
+  parties: Party[] = []
+  partySeq = 0
+  lifts: { root: Group; planet: Planet; ldir: Vector3; t: number; then?: () => void }[] = []
+  shipCrew(giant = false) {
+    return giant ? 6 : 3
+  }
+  /** Yere inişte: savaş filosu + yakında seni avlayan filolar bölünür. */
+  followDown(planet: Planet, fromFight: Pursuit | null) {
+    const list: Pursuit[] = []
+    if (fromFight) list.push(fromFight)
+    for (const f of [...this.fleets]) {
+      if (f.state !== 'hunt' || !f.faction || f.small || f.bomber || f.drone || f.gariban || f.scout || f.stashed) continue
+      if (!this.hostileToPlayer(f.faction)) continue
+      if (f.pos.distanceTo(planet.pos) > planet.def.radius + 520) continue
+      list.push({ faction: f.faction, n: f.count, crew: f.crew ?? f.count * this.shipCrew(), threat: f.threat })
+      this.removeFleet(f)
+    }
+    if (!list.length) return
+    const R = planet.def.radius
+    const me = this.pos.clone().sub(planet.pos).normalize()
+    for (const g of list) {
+      const landers = g.n <= 1 ? 1 : Math.ceil(g.n / 2)
+      const air = g.n - landers
+      // Mürettebat gemilere paylaştırılır; inenler kendi paylarını indirir, havadakiler gemide kalır.
+      const per = g.crew / g.n
+      let landCrew = Math.round(per * landers)
+      const airCrew = Math.max(0, g.crew - landCrew)
+      for (let i = 0; i < landers; i++) {
+        const crew = i === landers - 1 ? landCrew : Math.round(per)
+        landCrew -= crew
+        const root = this.raceShipVisual(g.faction).root
+        root.scale.setScalar(1.8)
+        this.mapRoot.add(root)
+        const d = this.offsetDir(me, Math.random() * Math.PI * 2, 24 + Math.random() * 10 + i * 6, R, new Vector3())
+        this.parties.push({ id: ++this.partySeq, planetId: planet.def.id, universe: this.universeId, faction: g.faction, root, ldir: this.toLocal(d, planet, new Vector3()), t: 0, phase: 'down', crew, live: crew, threat: g.threat })
+      }
+      if (air > 0) {
+        const up = me
+        const ships = this.strafe && this.strafe.planet === planet ? this.strafe.ships : []
+        for (let i = 0; i < air; i++) {
+          const root = this.raceShipVisual(g.faction).root
+          root.scale.setScalar(1.6)
+          root.position.copy(this.pos).addScaledVector(up, 140 + i * 12)
+          this.mapRoot.add(root)
+          ships.push({ root, ang: Math.random() * Math.PI * 2, dive: 0, fireT: 2.5 + i * 1.4, fired: 0 })
+        }
+        if (!this.strafe || this.strafe.planet !== planet) {
+          this.clearStrafe()
+          this.strafe = { ships, owner: g.faction, planet, pursuit: true, crew: airCrew }
+        } else this.strafe.crew = (this.strafe.crew ?? 0) + airCrew
+      }
+      const total = Math.round(per * landers)
+      this.toast(`${factionName(g.faction)} peşini bırakmadı: ${landers} gemi yanına iniyor (${total} asker)${air ? `, ${air} gemi havadan saldırıyor` : ''}!`)
+      this.feed('⬇', `${factionName(g.faction)}: ${landers} gemi ${planet.def.name}'a indi${air ? `, ${air} gemi havada` : ''}`, 'bad')
+    }
+    this.audio.warning()
+  }
+  private updateParties(dt: number) {
+    // Kalkıp giden gemiler: yükselir, sonra (varsa) filoya dönüşür.
+    for (const l of [...this.lifts]) {
+      l.t += dt
+      const d = this.worldDir(l.ldir, l.planet, vO5)
+      const h = 2 + l.t * l.t * 26
+      l.root.position.copy(l.planet.pos).addScaledVector(d, l.planet.def.radius + h)
+      l.root.up.copy(d)
+      l.root.lookAt(vO4.copy(l.root.position).addScaledVector(d, 10))
+      if (l.t > 3.2) {
+        this.lifts.splice(this.lifts.indexOf(l), 1)
+        l.root.removeFromParent()
+        this.disposeMats(l.root)
+        l.then?.()
+      }
+    }
+    for (const p of [...this.parties]) {
+      const planet = this.planets.find((q) => q.def.id === p.planetId)
+      if (!planet || p.universe !== this.universeId) {
+        this.dropParty(p)
+        continue
+      }
+      const onFoot = this.layer === 'foot' && this.footPlanet === planet
+      p.t += dt
+      const d = this.worldDir(p.ldir, planet, vO5)
+      const R = planet.def.radius
+      if (p.phase === 'down') {
+        const h = p.t < 3 ? 150 * (1 - p.t / 3) ** 2 + 1.6 : 1.6
+        p.root.position.copy(planet.pos).addScaledVector(d, R + h)
+        if (p.t >= 3) {
+          p.phase = 'parked'
+          if (onFoot) this.unloadParty(p, planet)
+        }
+      } else p.root.position.copy(planet.pos).addScaledVector(d, R + 1.6)
+      vO6.set(1, 0, 0).cross(d)
+      if (vO6.lengthSq() < 1e-4) vO6.set(0, 0, 1)
+      p.root.up.copy(d)
+      p.root.lookAt(vO4.copy(p.root.position).add(vO6))
+      if (p.phase === 'parked' && onFoot) {
+        p.live = this.units.filter((u) => u.alive && u.chaser === p.id).length
+        // Hepsi öldüyse gemi boş kalır (içinde kimse yok); oradan ayrılınca kaybolur.
+        if (!p.live && !p.empty) {
+          p.empty = true
+          this.toast(`${factionName(p.faction)} çıkarma ekibi temizlendi: gemileri boş kaldı.`)
+        }
+      }
+      // Sen kalktıysan (ya da yerden düştüysen): sağ kalanlar gemiye biner, gemi kalkar ve peşine düşer.
+      if (!onFoot && p.phase !== 'down') this.partyLift(p, planet)
+      else if (!onFoot && p.phase === 'down' && p.t > 0.5) this.partyLift(p, planet)
+    }
+  }
+  /** Gemi yere değince mürettebatı iner: gemideki kişi sayısı kadar (koşucu, tükürgen, iri karışık). */
+  private unloadParty(p: Party, planet: Planet) {
+    const R = planet.def.radius
+    const d = this.worldDir(p.ldir, planet, new Vector3())
+    const m = this.tierMul(p.faction)
+    for (let i = 0; i < p.crew; i++) {
+      const kind: InvaderKind = i % 4 === 3 ? 'brute' : i % 3 === 2 ? 'spitter' : 'runner'
+      const at = this.offsetDir(d, (i / Math.max(1, p.crew)) * Math.PI * 2, 2 + Math.random() * 2, R, new Vector3())
+      const u = this.makeUnit(kind, p.faction, true, null, planet, at)
+      u.hullMax = Math.round(u.hullMax * m)
+      u.hull = u.hullMax
+      u.chaser = p.id
+      u.hunter = true
+      this.surfacePos(at, planet, 1.2, vO2)
+      this.sparks.burst(vO2, u.spec.color, 6, 6, 1, at)
+    }
+    p.live = p.crew
+    if (p.crew) this.toast(`${factionName(p.faction)} gemisi indi: ${p.crew} asker sana koşuyor!`)
+  }
+  /** Kalkışta (board öncesi çağrılır): yerdeki mürettebat sayılır, kaldırılır ve gemilerine biner. */
+  private partiesBoard() {
+    const planet = this.footPlanet
+    if (!planet) return
+    let back = 0
+    for (const p of this.parties) {
+      if (p.planetId !== planet.def.id) continue
+      if (p.phase === 'parked') {
+        p.live = this.units.filter((u) => u.alive && u.chaser === p.id).length
+        back += p.live
+      }
+    }
+    // Uzaktan gelen düşmüş yaralılar da kaybolmaz: düştükleri yere geri kaydedilir.
+    for (const u of this.units) {
+      if (!u.alive || !u.fallen) continue
+      this.fallen.push({ planetId: planet.def.id, universe: this.universeId, dir: this.toLocal(u.dir, planet, new Vector3()), faction: u.faction, n: 1 })
+    }
+    if (back) this.toast(`Kalkıyorsun: ${back} düşman askeri gemilerine koşup biniyor — peşine düşecekler!`)
+  }
+  private partyLift(p: Party, planet: Planet) {
+    this.parties.splice(this.parties.indexOf(p), 1)
+    const live = p.phase === 'down' ? p.crew : p.live
+    if (!live) {
+      // Boş gemi: kimse kaldıramaz, gezegende kalır gibi görünür; biz sahneden kaldırırız.
+      p.root.removeFromParent()
+      this.disposeMats(p.root)
+      return
+    }
+    const root = p.root
+    const ldir = p.ldir.clone()
+    const fac = p.faction
+    const threat = p.threat
+    this.lifts.push({
+      root,
+      planet,
+      ldir,
+      t: -1.2, // 1,2 sn biniş beklemesi
+      then: () => {
+        if (!this.hostileToPlayer(fac)) return
+        const at = root.position.clone()
+        const f = this.spawnFleet(1, threat, at, 'hunt')
+        f.faction = fac
+        f.talked = true
+        f.crew = live
+        f.lastKnown.copy(this.pos)
+      },
+    })
+  }
+  private dropParty(p: Party) {
+    const i = this.parties.indexOf(p)
+    if (i >= 0) this.parties.splice(i, 1)
+    p.root.removeFromParent()
+    this.disposeMats(p.root)
+  }
+  private clearParties() {
+    for (const p of [...this.parties]) this.dropParty(p)
+    for (const l of this.lifts) {
+      l.root.removeFromParent()
+      this.disposeMats(l.root)
+    }
+    this.lifts = []
   }
 
   /** Filoların kovaladığı nokta: yayayken yüzey değil, oyuncunun üstündeki yörünge. */
@@ -10648,7 +11040,7 @@ class Game {
     this.parkOffset.copy(this.parkedShip).sub(planet.pos)
     this.footCenter.copy(planet.pos)
     this.visual.root.position.copy(this.parkedShip)
-    this.stashSkirmish(planet, vA)
+    const pursuit = this.stashSkirmish(planet, vA)
     vE.copy(vB).addScaledVector(vD, -vB.dot(vD)).normalize() // burun yönü (teğet)
     vF.crossVectors(vD, vE.clone().negate()).normalize() // sağ = yukarı × arka
     basis.makeBasis(vF, vD, vE.clone().negate())
@@ -10690,6 +11082,9 @@ class Game {
     this.rescueStranded(planet)
     this.spawnFallen(planet)
     this.landingResponse(planet)
+    this.followDown(planet, pursuit)
+    // Önceden inmiş ve hâlâ yerde bekleyen gemiler: mürettebatı yeniden iner.
+    for (const p of this.parties) if (p.planetId === planet.def.id && p.phase === 'parked' && !p.empty) this.unloadParty(p, planet)
     this.discover(planet)
     this.mirrorRun()
     return true
@@ -10740,6 +11135,7 @@ class Game {
       return false
     }
     vA.copy(this.parkedShip).sub(this.footPlanet.pos).normalize()
+    this.partiesBoard()
     const all = this.units.filter((u) => u.alive && u.squad)
     // Biniş: seçim yapıldıysa onlar, yoksa en iyiler (gemi kapasitesi kadar). Kalanlar garnizon olur.
     const picked = this.boardPick ? all.filter((u) => this.boardPick?.has(u)) : this.bestCrew(all).slice(0, this.crewCap())
@@ -10907,7 +11303,7 @@ class Game {
    *  havalanır, tepende döner ve sırayla dalışa geçip seni tarar. Sessizsen ya da görünmezsen gelmezler.
    *  Gemine binersen kalan gemiler uzay savaşına döner (onlarla gemiyle kapışırsın). */
   strafeT = 14
-  strafe: { ships: { root: Group; ang: number; dive: number; fireT: number; fired: number }[]; owner: OriginId; planet: Planet } | null = null
+  strafe: { ships: { root: Group; ang: number; dive: number; fireT: number; fired: number }[]; owner: OriginId; planet: Planet; pursuit?: boolean; crew?: number } | null = null
   /** Üs başına kalan savunma gemisi (kalkıp uzaya dönenler bir süre sonra yenilenir). */
   wingLeft = new Map<string, { n: number; t: number }>()
   private wingOf(c: Colony) {
@@ -10942,6 +11338,7 @@ class Game {
       f.faction = s.owner
       f.talked = true
       f.lastKnown.copy(at)
+      if (s.crew !== undefined) f.crew = s.crew
     }
   }
   private updateStrafe(dt: number) {
@@ -10950,7 +11347,11 @@ class Game {
     if (this.strafe) {
       const s = this.strafe
       // Gezegenden ayrıldıysan ya da üs düştüyse / barış olduysa kanat dağılır.
-      if (s.planet !== planet || !c || this.mine(c) || !this.hostileToPlayer(c.owner)) return this.clearStrafe()
+      if (s.pursuit) {
+        // Peşindeki filonun havadaki gemileri: sen nereye gidersen (kalkarsan uzayda) peşinde.
+        if (s.planet !== planet) return this.strafeToFleet()
+        if (!this.hostileToPlayer(s.owner)) return this.clearStrafe()
+      } else if (s.planet !== planet || !c || this.mine(c) || !this.hostileToPlayer(c.owner)) return this.clearStrafe()
       const up = vO1.copy(this.pos).sub(s.planet.pos).normalize()
       vO4.set(0.3, 1, 0.2).cross(up).normalize()
       vO5.crossVectors(up, vO4)
@@ -11496,11 +11897,13 @@ class Game {
       this.hitLocal(local, dmg, planet, undefined, 'player')
     }
     for (const u of this.units.slice()) {
-      if (!u.alive || !this.hostileToPlayer(u.faction)) continue
+      if (!u.alive || u.faction === this.originId) continue
       vK.subVectors(u.root.position, this.pos)
       const dist = vK.length()
       if (dist > reach + u.spec.radius || dist < 0.001) continue
       if (this.footForward.dot(vK.multiplyScalar(1 / dist)) < 0.1) continue
+      // Barıştaki ırkın askerine vurursan barış bozulur.
+      this.breakPeace(u.faction)
       landed = true
       this.hitUnit(u, dmg, vJ, planet, true, 'player')
     }
@@ -11510,6 +11913,7 @@ class Game {
       for (const t of c.turrets.slice()) {
         if (!t.alive) continue
         this.surfacePos(this.worldDir(t.dir, planet, vL), planet, 1, vK)
+        if (vK.distanceTo(this.pos) < reach + TURRET_RADIUS) this.breakPeace(c.owner)
         vK.sub(this.pos)
         const dist = vK.length()
         if (dist > reach + TURRET_RADIUS || dist < 0.001) continue
@@ -11525,6 +11929,7 @@ class Game {
       vK.sub(this.pos)
       const dist = vK.length()
       if (dist < reach + CORE_RADIUS && dist > 0.001 && this.footForward.dot(vK.multiplyScalar(1 / dist)) > 0.1) {
+        this.breakPeace(c.owner)
         landed = true
         c.hull -= dmg
         this.surfacePos(vL, planet, 2.4, vM)
@@ -11987,7 +12392,8 @@ class Game {
     const near = at.distanceTo(this.camera.position) < 30
     vM.copy(at).addScaledVector(up, 1.0)
     this.sparks.burst(vM, hex, by === 'player' ? 9 : 5, 8, 0.95, up)
-    if (rig) this.flash.flash(rig.root, 0xffffff, 0.14)
+    // Gövde kısa süre sıcak bir renge döner (beyaz patlama yok; gemiden bakınca da göz almaz).
+    if (rig) this.flash.flash(rig.root, 0xff8a5a, 0.12, this.layer === 'ship' ? 0.45 : 0.75)
     if (by !== 'player') {
       // Taret / birlik vuruşu: ekrana nişan karesi koyma, kamerayı sarsma; yakınsa küçük sayı ve kısık ses.
       if (near) {
@@ -13370,7 +13776,7 @@ class Game {
     // Komutan ekipteyse: herkes %25 sert vurur ve yavaşça iyileşir.
     this.squadCommander = this.units.some((u) => u.squad && u.kind === 'commander')
     if (this.squadCommander) for (const u of this.units) if (u.squad && u.hull < u.hullMax) u.hull = Math.min(u.hullMax, u.hull + 1.5 * dt)
-    const crew = this.units.some((u) => u.squad || u.fallen)
+    const crew = this.units.some((u) => u.squad || u.fallen || u.chaser)
     if (!c && !crew) {
       if (this.units.length) this.clearGround()
       return
@@ -13403,6 +13809,9 @@ class Game {
       }
       for (const v of list) {
         if (!v.alive || v.faction === u.faction) continue
+        // Barıştaki ırkla ekibin ve onların askerleri kendiliğinden kapışmaz (ekibe "Saldır" dersen barış bozulur).
+        if (u.squad && !v.invader && !this.hostileToPlayer(v.faction) && this.squadOrder !== 'saldir') continue
+        if (v.squad && !u.invader && !this.hostileToPlayer(u.faction)) continue
         const d = this.arc(u.dir, v.dir, R)
         // Yerleşimciler üssü savunmak için istilacıları uzaktan da fark eder.
         // Baskın ekibi daha uzağı görür; düşman yerleşimci baskıncıyı da istilacı gibi karşılar.
@@ -13564,6 +13973,7 @@ class Game {
           else this.surfacePos(target, planet, 1.5, vL)
           this.tracers.fire(vM, vL, u.spec.color, 0.14, 0.18)
         }
+        if (u.squad && (kind === 'unit' || kind === 'turret' || kind === 'core')) this.breakPeace(kind === 'unit' && enemy ? enemy.faction : c?.owner)
         if (kind === 'player') this.footHurt(dmg)
         else if (kind === 'unit' && enemy) this.hitUnit(enemy, dmg, u.dir, planet, u.faction === this.originId, 'unit', this.unitLabel(u))
         else if (kind === 'local' && prey) this.hitLocal(prey, dmg, planet, u.dir, 'unit')
@@ -14214,7 +14624,7 @@ class Game {
   /** Botlar arası vuruş (bildirim akışını doldurmaz). */
   private botHit(u: Unit, dmg: number, planet: Planet) {
     u.hull -= dmg
-    this.flash.flash(u.root, 0xffffff)
+    this.flash.flash(u.root, 0xff8a5a, 0.12, 0.5)
     if (u.hull <= 0) this.killUnit(u, planet, false)
   }
 
@@ -14237,8 +14647,12 @@ class Game {
   private endGroundWar() {
     const w = this.groundWar
     if (w?.drop) {
-      w.drop.root.removeFromParent()
-      this.disposeMats(w.drop.root)
+      const planet = this.planets.find((p) => p.def.id === w.planetId)
+      if (planet && planet === this.focusPlanet) this.lifts.push({ root: w.drop.root, planet, ldir: w.drop.ldir, t: 0 })
+      else {
+        w.drop.root.removeFromParent()
+        this.disposeMats(w.drop.root)
+      }
     }
     this.groundWar = null
   }
@@ -14253,7 +14667,7 @@ class Game {
       this.flipOwner(v, this.planetOf(v), by)
       this.colonyRoster.delete(v.planetId)
       this.finLog?.push({ kind: 'flip', uid: v.universe, a: by, b: prev, planet: v.planetName, color: this.planetColorOf(v.universe, v.planetName) })
-      this.botNotice(v.universe, `${factionName(by)}, ${factionName(prev)} elindeki ${v.planetName} karakolunu ele geçirdi.`, true)
+      this.botNotice(v.universe, `${factionName(by)}, ${factionName(prev)} elindeki ${v.planetName} karakolunu ele geçirdi.`, true, by, prev)
     } else v.hull = Math.max(1, v.hull - v.hullMax * 0.3)
   }
   private updateGroundWar(dt: number) {
@@ -14284,8 +14698,8 @@ class Game {
       const dp = w.drop
       dp.t += dt
       const d = this.worldDir(dp.ldir, planet, vO5)
-      // 0–3 sn iner, 3–4 sn bekler (asker çıkar), sonra yükselip gider.
-      const h = dp.t < 3 ? 160 * (1 - dp.t / 3) ** 2 + 3 : dp.t < 4 ? 3 : 3 + (dp.t - 4) ** 2 * 30
+      // 0–3 sn iner; çatışma bitene dek yerde bekler (askerleri sağ kalırsa ona döner), sonra kalkıp gider.
+      const h = dp.t < 3 ? 160 * (1 - dp.t / 3) ** 2 + 3 : 3
       dp.root.position.copy(planet.pos).addScaledVector(d, R + h)
       vO6.set(1, 0, 0).cross(d)
       if (vO6.lengthSq() < 1e-4) vO6.set(0, 0, 1)
@@ -14306,11 +14720,6 @@ class Game {
           this.sparks.burst(vO2, u.spec.color, 6, 6, 1, at)
         }
         this.audio.warning()
-      }
-      if (dp.t > 7) {
-        dp.root.removeFromParent()
-        this.disposeMats(dp.root)
-        w.drop = null
       }
     }
     if (!w.landed) return
@@ -14549,7 +14958,7 @@ class Game {
 
   private onBoardColony() {
     const c = this.colonyHere()
-    const had = this.units.some((u) => u.invader)
+    const had = this.units.some((u) => u.invader && !u.fallen && !u.chaser)
     // Başka ırkın üssünde: askerleri yerlerinde kalır, gemideyken de yaşarlar (konumları gezegene sabitlenir).
     const keep = c && !this.mine(c) ? this.units.filter((u) => u.alive && !u.invader && !u.squad && !u.fallen && u.colonyId === c.planetId) : []
     const planet = this.footPlanet
@@ -14885,6 +15294,7 @@ class Game {
     for (const spot of this.turretSpots) {
       if (!spot.t.alive || !this.colonies[spot.c.planetId]) continue
       if (distPointSeg(spot.pos, shot.prev, shot.pos) < 2.8) {
+        this.breakPeace(spot.c.owner)
         spot.t.hull -= shot.dmg
         this.floatDamage(spot.pos, Math.max(1, Math.round(shot.dmg)))
         this.hitMark = 0.18
@@ -14901,6 +15311,7 @@ class Game {
     for (const spot of this.coreSpots) {
       if (!this.colonies[spot.c.planetId]) continue
       if (distPointSeg(spot.pos, shot.prev, shot.pos) < 4.6) {
+        this.breakPeace(spot.c.owner)
         // Yörüngeden bombardıman çekirdeği en fazla %30'a kadar indirir: üssü almak için inmek gerekir.
         const floor = spot.c.hullMax * 0.3
         const real = shot.dmg * coreArmor(spot.c.level) * 0.5
@@ -15141,8 +15552,10 @@ class Game {
     )
   }
 
-  private botNotice(uid: UniId, msg: string, big = false) {
+  private botNotice(uid: UniId, msg: string, big = false, a?: OriginId, b?: OriginId) {
     if (this.finLog) return
+    // Irklar arası haberler: yalnız tanıdığın ırklar (ikisi de) için.
+    if ((a && !this.knownRace(a)) || (b && !this.knownRace(b))) return
     if (uid === this.universeId || uid === homeSystem(this.originId)) this.toast(msg)
     // Karanlık orman başladıktan sonra galaksideki fetihler olay akışına düşer (harita renkleri de değişir).
     else if (big && this.darkForestOn) this.feed('⚑', `${UNIVERSES[uid].name}: ${msg}`, 'info')
@@ -15156,7 +15569,7 @@ class Game {
       if (planet) this.attachColony(c, planet)
     }
     this.finLog?.push({ kind: 'found', uid, a: owner, b: null, planet: def.name, color: def.color })
-    this.botNotice(uid, `${factionName(owner)} ${def.name} gezegenindeki Garibanları kovup karakol kurdu.`)
+    this.botNotice(uid, `${factionName(owner)} ${def.name} gezegenindeki Garibanları kovup karakol kurdu.`, false, owner)
     return c
   }
 
@@ -15216,10 +15629,11 @@ class Game {
         return
       }
       const vsYou = !friendly(this.rel[a]) && !friendly(this.rel[b]) && Math.random() < 0.45
+      const told = this.knownRace(a) && this.knownRace(b)
       if (vsYou) {
-        this.feed('⚔', `${factionName(a)} ile ${factionName(b)} sana karşı anlaştı`, 'bad')
+        if (told) this.feed('⚔', `${factionName(a)} ile ${factionName(b)} sana karşı anlaştı`, 'bad')
         this.raidT = Math.min(this.raidT, 60)
-      } else this.feed('🤝', `${factionName(a)} ile ${factionName(b)} ittifak kurdu`, 'info')
+      } else if (told) this.feed('🤝', `${factionName(a)} ile ${factionName(b)} ittifak kurdu`, 'info')
       this.diploLog.push(`${factionName(a)} + ${factionName(b)}${vsYou ? ' (sana karşı)' : ''}`)
     } else if (roll < 0.36 && this.botPacts.size) {
       // İhanet: ittifaklar uzun sürmez.
@@ -15231,7 +15645,7 @@ class Game {
         this.finLog.push({ kind: 'betray', uid: homeSystem(b), a, b, planet: '', color: UNIVERSES[homeSystem(b)].planets.find((p) => !p.heat)?.color ?? 0x6a7a8a })
         return
       }
-      this.feed('✖', `${factionName(a)} ile ${factionName(b)} arasındaki ittifak bozuldu`, 'info')
+      if (this.knownRace(a) && this.knownRace(b)) this.feed('✖', `${factionName(a)} ile ${factionName(b)} arasındaki ittifak bozuldu`, 'info')
       this.diploLog.push(`${factionName(a)} ✖ ${factionName(b)}`)
     }
   }
@@ -15260,7 +15674,7 @@ class Game {
       c.hull = c.hullMax
       const planet = this.planetOf(c)
       if (planet) this.attachColony(c, planet)
-      this.botNotice(c.universe, `${factionName(f)} ${c.planetName} karakolunu büyüttü (sv ${c.level}).`)
+      this.botNotice(c.universe, `${factionName(f)} ${c.planetName} karakolunu büyüttü (sv ${c.level}).`, false, f)
       return
     }
     // Karanlık orman başlamadan türler yalnız kendi sistemlerinde büyür (kolonileşir, gelişir, asker basar).
@@ -15292,6 +15706,7 @@ class Game {
     const best = own.reduce((m, c) => Math.max(m, c.level * 2 + c.turrets.length), 0)
     const sa = best + 1
     const sb = v.level * 2 + v.turrets.length
+    this.warDeclared(f, v.owner, `${UNIVERSES[uid].name} · ${v.planetName}`)
     this.visibleRaid(uid, f, v.owner, v.planetName)
     // Bulunduğun gezegendeki bir üsse saldırı: çıkarmayı gözünle görürsün (sonuç çatışmayla belirlenir).
     if (this.startGroundWar(v, f)) return
@@ -15299,7 +15714,7 @@ class Game {
       const prev = v.owner
       this.flipOwner(v, this.planetOf(v), f)
       this.finLog?.push({ kind: 'flip', uid, a: f, b: prev, planet: v.planetName, color: this.planetColorOf(uid, v.planetName) })
-      this.botNotice(uid, `${factionName(f)}, ${factionName(prev)} elindeki ${v.planetName} karakolunu ele geçirdi.`, true)
+      this.botNotice(uid, `${factionName(f)}, ${factionName(prev)} elindeki ${v.planetName} karakolunu ele geçirdi.`, true, f, prev)
     } else v.hull = Math.max(1, v.hull - v.hullMax * 0.3)
   }
 
@@ -15667,6 +16082,56 @@ class Game {
       fallInfo: () => {
         const f = game.fall
         return f ? { on: true, giant: f.giant, stage: f.stage, t: f.t, stageT: f.stageT, vig: Boolean(f.vig), vigI: f.vigI, events: f.events.length, dust: Boolean(f.dust), years: f.years } : { on: false }
+      },
+      openMap: () => {
+        game.openMap()
+        game.mapTab('sys')
+      },
+      closeMap: () => must<HTMLElement>('starmap').classList.add('hidden'),
+      chaserGap: () => {
+        const planet = game.footPlanet
+        const list = game.units.filter((u) => u.alive && u.chaser)
+        if (!planet || !list.length) return -1
+        const me = game.pos.clone().sub(planet.pos).normalize()
+        return list.reduce((m, u) => m + game.arc(u.dir, me, planet.def.radius), 0) / list.length
+      },
+      freePlanet: () => game.planets.find((p) => !p.def.heat && p.def.landable !== false && !p.def.home && !game.colonies[p.def.id])?.def.id ?? null,
+      finSkip: (on: boolean) => {
+        game.finSkipTest = on
+      },
+      finJump: (i: number, frac = 0.5) => {
+        const f = game.fall
+        if (!f) return false
+        f.stage = 1
+        f.stageT = game.finVigStart(i) + game.finVigDur(i) * frac
+        return true
+      },
+      finDurs: () => Array.from({ length: game.fall?.events.length ?? 0 }, (_, i) => game.finVigDur(i)),
+      pursuit: (n: number, fac: string, crew?: number) => {
+        const planet = game.footPlanet
+        if (!planet) return false
+        const r = game.relOf(fac as OriginId)
+        r.rel = -80
+        r.known = true
+        game.followDown(planet, { faction: fac as OriginId, n, crew: crew ?? n * 3, threat: 1 })
+        return true
+      },
+      partyInfo: () => ({
+        parties: game.parties.map((p) => ({ phase: p.phase, crew: p.crew, live: p.live, planet: p.planetId })),
+        lifts: game.lifts.length,
+        air: game.strafe ? game.strafe.ships.length : 0,
+        pursuitAir: Boolean(game.strafe?.pursuit),
+        chasers: game.units.filter((u) => u.alive && u.chaser).length,
+        crewFleets: game.fleets.filter((f) => f.crew !== undefined).map((f) => ({ n: f.count, crew: f.crew, state: f.state, fac: f.faction })),
+        combatCrew: game.enemies.some((e) => e.alive) ? game.combatCrew : null,
+      }),
+      killChasers: (k: number) => {
+        let n = 0
+        for (const u of game.units) if (u.alive && u.chaser && n < k) {
+          u.alive = false
+          n++
+        }
+        return n
       },
       fallStart: (giant: boolean) => {
         const h = game.holes.find((x) => x.kind === 'hole' && (giant ? x.rs > 100 : x.rs <= 100))

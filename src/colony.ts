@@ -228,6 +228,8 @@ export type Unit = {
   fallen?: boolean
   /** İnişi fark edip oyuncuyu karşılamaya koşan asker. */
   hunter?: boolean
+  /** Peşinden gezegene inen düşman gemisinin mürettebatı (çıkarma grubunun kimliği). */
+  chaser?: number
   /** Çekirdeğin başında nöbet tutan iri asker (uzağa gitmez). */
   guard?: boolean
   colonyId: string // yerleşimcinin üssü (gezegen kimliği)
