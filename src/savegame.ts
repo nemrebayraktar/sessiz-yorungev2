@@ -44,6 +44,8 @@ export type SavedGame = {
   pacts?: string[]
   /** Irkların biriktirdiği kaynak. */
   stock?: Record<string, number>
+  /** Yoldaki seferler ve süren kara çatışmaları. */
+  war?: unknown
   razed: [string, number][]
   nativesLeft: [string, number][]
   mined: [string, number][]

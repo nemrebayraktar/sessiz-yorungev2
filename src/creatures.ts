@@ -1275,8 +1275,8 @@ function cherub(look: CreatureLook): Parts {
     leg.add(thigh, foot)
   }
   // Tombul gövde: armut göbek, önlük, önlükte yıldız.
-  const body = part(sph(0.3, 16, 12), suit, 0, 0.5, 0)
-  body.scale.set(1.08, 1, 1)
+  const body = part(sph(0.28, 16, 12), suit, 0, 0.48, 0)
+  body.scale.set(1.1, 1, 1)
   const belly = part(sph(0.2, 12, 10), skin, 0, 0.46, 0.15)
   belly.scale.set(1, 0.95, 0.62)
   const bib = part(sph(0.17, 12, 8), bibM, 0, 0.66, 0.2)
@@ -1298,22 +1298,35 @@ function cherub(look: CreatureLook): Parts {
     up.scale.set(1, 1.3, 1)
     arm.add(up, part(sph(0.07, 10, 8), skin, 0, -0.2, 0.02))
   }
-  // Kafa: gövdeden büyük, kocaman parlak gözler, yanaklar, minik ağız, tek tutam perçem, külah.
-  p.head.position.set(0, 1.02, 0.02)
-  const head = part(sph(0.36, 20, 16), skin)
-  head.scale.set(1.08, 1, 1)
+  // Kafa: kocaman (gövdenin iki katı), yuvarlak bebek kafası; iri parlak gözler, al yanaklar, emzik,
+  // tek tutam perçem ve püsküllü külah.
+  p.head.position.set(0, 1.16, 0.02)
+  const head = part(sph(0.54, 24, 18), skin)
+  head.scale.set(1.1, 1, 1.02)
   p.head.add(head)
-  p.head.add(cuteEye(0.1, 0x3a2410, -0.13, 0.02, 0.27), cuteEye(0.1, 0x3a2410, 0.13, 0.02, 0.27))
-  p.head.add(blush(-0.22, -0.1, 0.27, 0.07), blush(0.22, -0.1, 0.27, 0.07))
-  p.head.add(smile(0.04, -0.15, 0.335))
-  const curl = part(tor(0.05, 0.016), mat(0xf6dc7a, { rough: 0.5, glow: 0.2 }), 0, 0.3, 0.2)
+  p.head.add(cuteEye(0.15, 0x3a2410, -0.2, 0.04, 0.42), cuteEye(0.15, 0x3a2410, 0.2, 0.04, 0.42))
+  p.head.add(blush(-0.34, -0.14, 0.4, 0.1), blush(0.34, -0.14, 0.4, 0.1))
+  p.head.add(smile(0.05, -0.2, 0.5))
+  // Emzik: pembe kalkan, beyaz halka.
+  const pacM = mat(0xff9ec4, { rough: 0.4, glow: 0.2 })
+  const pac = part(cyl(0.11, 0.11, 0.03, 16), pacM, 0, -0.27, 0.53)
+  pac.rotation.x = Math.PI / 2
+  const pacRing = part(tor(0.06, 0.016), bibM, 0, -0.27, 0.57)
+  p.head.add(pac, pacRing)
+  // Kocaman kulak memeleri.
+  for (const side of [-1, 1]) {
+    const ear = part(sph(0.1, 10, 8), skin, side * 0.58, 0, 0)
+    ear.scale.set(0.5, 1, 0.8)
+    p.head.add(ear)
+  }
+  const curl = part(tor(0.07, 0.022), mat(0xf6dc7a, { rough: 0.5, glow: 0.2 }), 0, 0.46, 0.3)
   curl.rotation.y = Math.PI / 2
-  const hat = part(cone(0.24, 0.34, 14), suit, 0, 0.38, -0.04)
+  const hat = part(cone(0.3, 0.42, 16), suit, 0, 0.6, -0.08)
   hat.rotation.x = -0.25
-  const brim = part(tor(0.24, 0.045), bibM, 0, 0.24, -0.02)
+  const brim = part(tor(0.3, 0.055), bibM, 0, 0.42, -0.04)
   brim.rotation.x = Math.PI / 2 - 0.25
-  const tassel = part(sph(0.06, 10, 8), bibM, 0, 0.56, -0.12)
-  const brow = part(oct(0.03), starM, 0, 0.2, 0.3)
+  const tassel = part(sph(0.08, 10, 8), bibM, 0, 0.84, -0.18)
+  const brow = part(oct(0.04), starM, 0, 0.34, 0.46)
   p.head.add(curl, hat, brim, tassel, brow)
   p.hips.add(body, belly, bib, bibStar, ...wings)
   p.wiggle.push(tassel, ...wings)
@@ -1378,14 +1391,18 @@ function minionParts(look: CreatureLook): Parts {
     torso.rotation.x = Math.PI
   } else if (form === 'regal') {
     torso = part(cone(0.26, 0.75, 10), mat(bodyHex, { metal: 0.6, rough: 0.3, glow: 0.18 }), 0, 0.42, 0)
+  } else if (form === 'cherub') {
+    // Tombiş yancısı: tombul göbek, önlük.
+    torso = part(sph(0.26, 14, 12), body, 0, 0.5, 0)
+    torso.scale.set(1.1, 1, 1)
   } else {
     torso = part(sph(0.3, 12, 10), body, 0, 0.6, 0)
     torso.scale.set(1, 1.1, 0.9)
   }
   // Kafa
-  const big = form === 'bighead'
-  const headR = big ? 0.36 : form === 'belly' ? 0.26 : 0.24
-  p.head.position.set(0, form === 'belly' ? 1.02 : form === 'shade' ? 1.3 : big ? 1.18 : 1.05, form === 'shade' ? 0.12 : 0)
+  const big = form === 'bighead' || form === 'cherub'
+  const headR = form === 'cherub' ? 0.44 : big ? 0.36 : form === 'belly' ? 0.26 : 0.24
+  p.head.position.set(0, form === 'belly' ? 1.02 : form === 'shade' ? 1.3 : form === 'cherub' ? 1.12 : big ? 1.18 : 1.05, form === 'shade' ? 0.12 : 0)
   const head = part(sph(headR, 14, 12), form === 'golem' ? mat(0x4a2e22, { rough: 0.9 }) : form === 'shade' || form === 'crystal' ? body : skin)
   if (big) head.scale.set(1.15, 0.95, 1)
   p.head.add(head)
@@ -1432,6 +1449,28 @@ function minionParts(look: CreatureLook): Parts {
     }
     case 'crystal': {
       p.head.add(part(cone(0.05, 0.28, 4), mat(bodyHex, { glow: 0.6, opacity: 0.8 }), 0, 0.3, 0))
+      break
+    }
+    case 'cherub': {
+      // Al yanaklar, emzik, perçem; sırtta minik kanatçıklar, önlükte yıldız.
+      p.head.add(blush(-0.28, -0.12, 0.34, 0.08), blush(0.28, -0.12, 0.34, 0.08))
+      const pac = part(cyl(0.08, 0.08, 0.025, 14), mat(0xff9ec4, { rough: 0.4, glow: 0.2 }), 0, -0.22, 0.43)
+      pac.rotation.x = Math.PI / 2
+      p.head.add(pac)
+      const curl = part(tor(0.05, 0.018), mat(0xf6dc7a, { rough: 0.5, glow: 0.2 }), 0, 0.42, 0.18)
+      curl.rotation.y = Math.PI / 2
+      p.head.add(curl)
+      const bib = part(sph(0.15, 10, 8), mat(0xfff6e4, { rough: 0.7, glow: 0.12 }), 0, 0.6, 0.17)
+      bib.scale.set(1, 0.7, 0.35)
+      p.hips.add(bib, part(oct(0.03), shine(0xffd34a, 2.2), 0, 0.6, 0.23))
+      const wingM = new MeshBasicMaterial({ color: 0xfff1c0, transparent: true, opacity: 0.55, side: DoubleSide, depthWrite: false })
+      for (const side of [-1, 1]) {
+        const w = part(sph(0.12, 8, 6), wingM, side * 0.17, 0.62, -0.22)
+        w.scale.set(1.3, 0.8, 0.12)
+        w.rotation.y = side * 0.6
+        p.hips.add(w)
+        p.wiggle.push(w)
+      }
       break
     }
     case 'belly': {

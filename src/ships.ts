@@ -55,6 +55,7 @@ export const SHIP_STYLE: Record<string, ShipStyle> = {
   kepler186: { hull: 0x2f5a26, trim: 0x16280f, neon: 0x9aff5a, plume: 0xc6f0a4, engine: [0.35, -0.1, 2.4] },
   gliese: { hull: 0x2e2420, trim: 0x140e0c, neon: 0xff5a1a, plume: 0xff7a2a, engine: [0.55, -0.05, 2.4] },
   kepler452: { hull: 0xe8d6a8, trim: 0x5a4524, neon: 0xffd25a, plume: 0xffe2a0, engine: [0.45, 0, 2.3] },
+  tombis: { hull: 0xfff0dc, trim: 0xf2c860, neon: 0xff9ec4, plume: 0xffd0e4, engine: [0.4, -0.05, 1.7] },
 }
 
 function hullMat(color: number, metalness = 0.72, roughness = 0.32) {
@@ -514,6 +515,64 @@ function goldShip(st: ShipStyle) {
   return { g, spin: [{ obj: crown, axis: 'z', speed: 0.7 }] as Spin[] }
 }
 
+/** Tombiş "Beşik": yuvarlak beşik gövde, altın kurdele, pembe tampon, minik kanatçıklar ve arkada dönen
+ *  yıldızlı dönence (bebek oyuncağı). Ötekilerden küçük ve tombul: içindekiler kocaman kafalı bebekler. */
+function cradleShip(st: ShipStyle) {
+  const g = new Group()
+  const shell = hullMat(st.hull, 0.35, 0.4)
+  const gold = new MeshStandardMaterial({ color: st.trim, metalness: 0.85, roughness: 0.25, emissive: 0x5a3a08, emissiveIntensity: 0.25 })
+  const pink = hullMat(0xffb8d2, 0.2, 0.5)
+  const neon = neonMat(st.neon, 2)
+  // Beşik gövde: basık yumurta.
+  const body = new Mesh(new SphereGeometry(1, 24, 16), shell)
+  body.scale.set(1.05, 0.72, 1.55)
+  // Kurdele: gövdeyi saran altın halka + fiyonk.
+  const band = new Mesh(new TorusGeometry(1.02, 0.07, 8, 40), gold)
+  band.rotation.y = Math.PI / 2
+  band.scale.set(1, 0.72, 1.52)
+  const bowL = new Mesh(new SphereGeometry(0.22, 10, 8), pink)
+  bowL.scale.set(1.4, 0.7, 0.5)
+  bowL.position.set(-0.28, 0.78, -0.1)
+  const bowR = bowL.clone()
+  bowR.position.x = 0.28
+  const knot = new Mesh(new SphereGeometry(0.1, 8, 6), gold)
+  knot.position.set(0, 0.78, -0.1)
+  // Kubbe: ön tarafta kocaman yuvarlak cam (kafaları büyük).
+  const canopy = new Mesh(new SphereGeometry(0.62, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), glassMat(0xffd6ea))
+  canopy.scale.set(1, 0.9, 1.1)
+  canopy.position.set(0, 0.38, -0.55)
+  // Pembe tampon (beşik kenarı).
+  const rim = new Mesh(new TorusGeometry(0.9, 0.12, 8, 32), pink)
+  rim.rotation.x = Math.PI / 2
+  rim.position.y = 0.18
+  rim.scale.set(1, 1.5, 1)
+  g.add(body, band, bowL, bowR, knot, canopy, rim)
+  for (const s of [1, -1]) {
+    // Melek kanatçığı: yarı saydam, tombul.
+    const w = wing([[0.8 * s, -0.4], [1.9 * s, -0.1], [2.1 * s, 0.5], [0.85 * s, 0.7]], 0.06, shell)
+    g.add(w)
+    g.add(strip(0.85 * s, 0.08, -0.38, 1.9 * s, 0.08, -0.08, neon, 0.035))
+    g.add(engine(0.42 * s, -0.05, 1.45, 0.2, gold, neon, st.neon))
+    g.add(navLight(2.1 * s, 0.1, 0.5, st.neon))
+  }
+  // Dönence: arkada dönen yıldızlar ve ay.
+  const mobile = new Group()
+  const bar = new Mesh(new TorusGeometry(0.7, 0.03, 6, 32), gold)
+  mobile.add(bar)
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2
+    const star = new Mesh(new OctahedronGeometry(0.13), i % 2 ? neon : gold)
+    star.position.set(Math.cos(a) * 0.7, Math.sin(a) * 0.7, 0)
+    mobile.add(star)
+  }
+  mobile.position.set(0, 0.5, 1.45)
+  const sun = glow(st.neon, 2.2)
+  sun.position.copy(mobile.position)
+  g.add(mobile, sun)
+  g.scale.setScalar(0.86)
+  return { g, spin: [{ obj: mobile, axis: 'z', speed: 1.1 }] as Spin[] }
+}
+
 const BUILDERS: Record<string, (st: ShipStyle) => { g: Group; spin: Spin[] }> = {
   earth: earthShip,
   mars: marsShip,
@@ -524,6 +583,7 @@ const BUILDERS: Record<string, (st: ShipStyle) => { g: Group; spin: Spin[] }> = 
   kepler186: plantShip,
   gliese: glieseShip,
   kepler452: goldShip,
+  tombis: cradleShip,
 }
 
 /** Irkın neon gemi gövdesi; dönen parçalar userData.spin'de. */

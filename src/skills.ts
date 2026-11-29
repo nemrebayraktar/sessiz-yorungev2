@@ -3,7 +3,7 @@ import type { OriginId } from './origins'
 /* Irkların yaya yetenekleri (G / dokunmatik "Yetenek"). Her ırkın kendi tarzına uygun:
    kolonistler hava desteği çağırır, golemler yeri sarsar, gölgeler arkadan vurur... */
 
-export type SkillId = 'strike' | 'shell' | 'shadow' | 'mind' | 'shards' | 'tide' | 'roots' | 'quake' | 'halo'
+export type SkillId = 'strike' | 'shell' | 'shadow' | 'mind' | 'shards' | 'tide' | 'roots' | 'quake' | 'halo' | 'lullaby'
 
 export type Skill = {
   id: SkillId
@@ -27,6 +27,7 @@ export const SKILLS: Record<OriginId, Skill> = {
   k218: { id: 'tide', name: 'Gelgit', blurb: 'Düşmanları geri iter; sen ve ekibin iyileşirsiniz.', cd: 20, dur: 0, radius: 13, dmg: 14, color: 0x4ad8ff, sound: 'belly' },
   kepler186: { id: 'roots', name: 'Kök sarmaşığı', blurb: 'Düşmanları kökle bağlar, ekibini iyileştirir.', cd: 18, dur: 0, radius: 14, dmg: 12, color: 0x7aff7a, sound: 'sprout' },
   gliese: { id: 'quake', name: 'Deprem', blurb: 'Yeri yarar: geniş alanda ağır hasar.', cd: 20, dur: 0, radius: 15, dmg: 46, color: 0xff6a2a, sound: 'golem' },
+  tombis: { id: 'lullaby', name: 'Ninni', blurb: 'Kocaman bir esneme: çevredeki düşmanlar 4 sn uyuklar (sersemler), sen ve ekibin biraz iyileşirsiniz.', cd: 18, dur: 0, radius: 15, dmg: 8, color: 0xffc8e0, sound: 'cherub' },
   kepler452: { id: 'halo', name: 'Altın hale', blurb: '8 sn: sen, ekibin ve üs birliklerin daha sert vurur, daha az hasar alır.', cd: 24, dur: 8, radius: 0, dmg: 0, color: 0xffd76a, sound: 'regal' },
 }
 

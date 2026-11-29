@@ -196,6 +196,48 @@ type Party = {
   empty?: boolean
 }
 type CamMode = 'chase' | 'cockpit'
+/** Gerçek savaş: bir ırkın gemi ve askerleriyle başka bir gezegene seferi (karakol kurmak, baskın, eve dönüş).
+ *  Asker ve gemi sayıları gerçektir: kaynak üsten düşer, ölen ölür, kalan hedefte kalır ya da eve döner. */
+type Sortie = {
+  id: number
+  by: OriginId
+  kind: 'found' | 'raid' | 'back'
+  from: string
+  target: string
+  targetUid: UniId
+  uid: UniId
+  pos: Vector3
+  ships: number
+  troops: number
+  start: number
+  fleetId?: number
+  /** İnmiş: kara çatışmasının kimliği (−1: görünür çıkarma). */
+  land?: number
+  /** Kaçış: inilecek gezegen. */
+  flee?: string
+  /** Kovalama: peşine düşülen seferin kimliği. */
+  chase?: number
+  air?: number
+  airCrew?: number
+  hold?: number
+  /** Kaçarken asıl hedef saklanır (kurtulursa yoluna devam eder). */
+  goT?: string
+  goU?: UniId
+}
+type BrawlSide = { fac: OriginId; n: number; sid: number | null; ldir: Vector3; acc: number; landed: number }
+/** Kara çatışması: Garibanlara karşı karakol savaşı, kovalamaca sonrası iki ırk ya da bir üsse baskın. */
+type Brawl = {
+  id: number
+  kind: 'natives' | 'chase' | 'raid'
+  planetId: string
+  uid: UniId
+  a: BrawlSide
+  b: BrawlSide | null
+  accD: number
+  tHit: number
+  t: number
+  view?: { roots: THREEGroup[]; air: { root: THREEGroup; ang: number; fireT: number }[] }
+}
 
 type Fleet = {
   id: number
@@ -235,6 +277,16 @@ type Fleet = {
   gariban?: string
   /** Başka bir ırkın filosuyla çatışma: atış sayacı. */
   duelT?: number
+  /** Bu kare çatışıyor mu (sefer sürücüsü o sırada filoyu itmez). */
+  duelNow?: boolean
+  /** Çatışmaya girdiğindeki gemi sayısı (yarısını kaybedince kaçar). */
+  duelStart?: number
+  /** Bu filo bir seferin görünen hâli. */
+  sortie?: number
+  /** Gemilerin ve mürettebatın geldiği üs. */
+  homeCol?: string
+  /** Asker ve gemisi bir üsten düşüldü mü. */
+  funded?: boolean
 }
 
 /** Uzay savaşında düşen ganimet parçası: yakına gelince oyuncuya çekilir. */
@@ -485,6 +537,8 @@ const vO3 = new Vector3()
 const vO4 = new Vector3()
 const vO5 = new Vector3()
 const vO6 = new Vector3()
+const vO7 = new Vector3()
+const vO8 = new Vector3()
 const vFa = new Vector3()
 const vFb = new Vector3()
 const bX = new Vector3()
@@ -725,7 +779,7 @@ class Game {
   escortOrder: 'takip' | 'saldir' | 'koru' = 'takip'
   dodgeT = 0
   /** Uzaktayken kolonine baskın: süre dolmadan inersen dalga olarak savaşırsın, inmezsen üs hasar alır. */
-  raid: { planetId: string; by: OriginId; t: number } | null = null
+  raid: { planetId: string; by: OriginId; t: number; sid?: number } | null = null
   raidT = 300
   dodgeCd = 0
   planets: Planet[] = []
@@ -1223,8 +1277,10 @@ class Game {
       // Gezegen haritası canlı: birlikler yürüdükçe yarım saniyede bir yenilenir.
       this.mapRefreshT -= 1 / 60
       if (this.mapRefreshT <= 0) {
-        this.mapRefreshT = 0.5
+        this.mapRefreshT = this.mapTabNow === 'sys' ? 0.1 : 0.5
         if (this.mapTabNow === 'planet') this.drawPlanetMap()
+        // Sistem haritası canlı: rota çizgisi ve yoldaki filolar akar.
+        if (this.mapTabNow === 'sys') this.drawSysMap()
       }
       if (this.input.pressed('Digit1')) this.mapTab('planet')
       if (this.input.pressed('Digit2')) this.mapTab('sys')
@@ -1382,6 +1438,7 @@ class Game {
     // Eğitimde ev sistemi sakin: keşif gemisi görevine kadar gürültü filo çağırmaz.
     if (this.grace <= 0 && (!this.isHome() || this.tutorialAt('gate'))) this.checkBands()
     this.updateFleets(worldDt)
+    this.updateWar(dt, worldDt)
     if (this.layer === 'ship') this.updateSkirmish(dt)
     this.updateEscorts(dt)
     this.keepHomePatrols(dt)
@@ -4181,6 +4238,7 @@ class Game {
         }
         continue
       }
+      if (!fleet.funded) this.fundFleet(fleet)
       if (fleet.around && fleet.offset) {
         fleet.center.copy(fleet.around.pos).add(fleet.offset)
         if (fleet.state === 'search' && this.layer === 'foot') fleet.lastKnown.copy(fleet.center)
@@ -4209,14 +4267,21 @@ class Game {
         this.seenNotice = 6
         this.feed('📡', `${fleet.faction ? factionName(fleet.faction) : 'Bir'} filosu seni radarında gördü`, 'bad')
       }
+      // Seferdeki filo kendi yolunda (bkz. sortieTick); kaçan filo kimseyi kovalamaz.
+      // Kaçan ya da kovalayan filo işinin peşinde: yoldan geçerken sana dönmez (sen saldırırsan karşılık verir).
+      const busyS = this.sortieById(fleet.sortie)
+      const fleeing = Boolean(busyS?.flee || busyS?.chase != null)
+      if (fleeing) sees = false
       if (fleet.state === 'patrol') {
-        fleet.angle += worldDt * 0.12
-        vD.set(
-          fleet.center.x + Math.cos(fleet.angle) * fleet.orbit,
-          fleet.center.y,
-          fleet.center.z + Math.sin(fleet.angle) * fleet.orbit,
-        )
-        this.seekFleet(fleet, vD, worldDt, 16)
+        if (!fleet.sortie) {
+          fleet.angle += worldDt * 0.12
+          vD.set(
+            fleet.center.x + Math.cos(fleet.angle) * fleet.orbit,
+            fleet.center.y,
+            fleet.center.z + Math.sin(fleet.angle) * fleet.orbit,
+          )
+          this.seekFleet(fleet, vD, worldDt, 16)
+        }
         if (sees) fleet.state = 'hunt'
       } else if (fleet.state === 'hunt') {
         if (sees) fleet.lastKnown.copy(aim)
@@ -4235,7 +4300,8 @@ class Game {
         )
         this.seekFleet(fleet, vD, worldDt, 16)
         if (sees) fleet.state = 'hunt'
-        if (fleet.searchLeft <= 0) fleet.state = 'leave'
+        // Seferdeki filo aramayı bırakınca yoluna döner; ötekiler sistemden çıkar.
+        if (fleet.searchLeft <= 0) fleet.state = fleet.sortie ? 'patrol' : 'leave'
       } else {
         if (fleet.scout) {
           // Kaçan keşif gemisi oyuncudan uzaklaşır.
@@ -4250,7 +4316,7 @@ class Game {
       }
       const now = fleet.pos.distanceTo(this.pos)
       // Düşman ırkın devriyesi yanına geldiyse (gemideyken) seni görmezden gelmez: saldırıya geçer.
-      if (fleet.state === 'patrol' && !fleet.scout && !fleet.small && !calm && fleet.faction && this.hostileToPlayer(fleet.faction) && now < 110 && this.layer === 'ship') {
+      if (fleet.state === 'patrol' && !fleeing && !fleet.scout && !fleet.small && !calm && fleet.faction && this.hostileToPlayer(fleet.faction) && now < 110 && this.layer === 'ship') {
         fleet.state = 'hunt'
         fleet.lastKnown.copy(this.pos)
       }
@@ -4301,13 +4367,16 @@ class Game {
    *  İttifaktaki ırklar ve barış içindeki komşular çatışmaz. Döner: bu filo şu an çatışıyor mu. */
   duelSeen = new Set<string>()
   private fleetDuel(fleet: Fleet, worldDt: number) {
+    fleet.duelNow = false
     const fa = fleet.faction
     if (!fa || fleet.scout || fleet.small || fleet.bomber || fleet.gariban || fleet.state === 'leave') return false
+    if (this.sortieById(fleet.sortie)?.flee) return false
     let rival: Fleet | null = null
     let bd = 260
     for (const o of this.fleets) {
       if (o === fleet || !o.faction || o.faction === fa || o.scout || o.small || o.bomber || o.gariban || o.state === 'leave') continue
       if (this.pacted(fa, o.faction)) continue
+      if (this.sortieById(o.sortie)?.flee) continue
       const d = o.pos.distanceTo(fleet.pos)
       if (d < bd) {
         bd = d
@@ -4318,6 +4387,9 @@ class Game {
     // Sen yakındaysan ve düşmansan önce seninle uğraşır (yanına gelip bekleyen filo olmaz).
     const me = fleet.pos.distanceTo(this.pos)
     if (this.hostileToPlayer(fa) && !friendly(this.rel[fa]) && (me < 150 || (fleet.state === 'hunt' && me < bd * 0.5))) return false
+    fleet.duelNow = true
+    fleet.duelStart ??= fleet.count
+    rival.duelStart ??= rival.count
     // Rakibin çevresinde döner (çarpışmaz).
     fleet.angle += worldDt * 0.6
     vD.copy(rival.pos)
@@ -4343,41 +4415,23 @@ class Game {
     this.tracers.fire(fleet.pos, vE, col, 0.3, 0.22)
     this.fx.flash(vE, col, 2.4, 0.18)
     if (fleet.pos.distanceTo(this.pos) < 220) this.audio.laser(true)
-    // İsabet: güçlü ırk daha sık vurur.
-    if (Math.random() < 0.22 * this.tierMul(fa)) {
+    // İsabet: kalabalık ve güçlü filo daha sık vurur (uzak sistemlerdeki kuralla aynı oran). Batan gemiyle
+    // içindeki mürettebat da ölür.
+    if (Math.random() < Math.min(0.9, fleet.count * this.tierMul(fa) * 0.12)) {
+      const crew = rival.crew ?? rival.count * this.shipCrew()
+      rival.crew = Math.max(0, Math.round(crew - crew / Math.max(1, rival.count)))
       rival.count--
       this.fx.shipBlast(rival.pos, 1.1, col)
       if (rival.pos.distanceTo(this.pos) < 260) this.audio.boom()
       if (rival.count <= 0) {
         this.feed('✖', `${factionName(fa)}, ${factionName(rival.faction)} filosunu düşürdü`, 'info')
         this.removeFleet(rival)
-      }
+      } else if (rival.count < fleet.count && rival.count <= Math.ceil((rival.duelStart ?? rival.count) / 2)) this.fleetFlee(rival, fleet)
     }
     return true
   }
 
   /** Bir ırkın başka bir ırka baskını bu sistemdeyse: saldıran ve savunan filolar hedef gezegenin yakınında belirir. */
-  private visibleRaid(uid: UniId, attacker: OriginId, defender: OriginId, planetName: string) {
-    if (uid !== this.universeId || this.mode !== 'map' || this.finLog) return
-    const planet = this.planets.find((p) => p.def.name === planetName)
-    if (!planet || planet.pos.distanceTo(this.pos) > 2200) return
-    if (this.fleets.filter((f) => f.faction && !f.small).length > 6) return
-    const up = vO1.copy(planet.pos).normalize()
-    if (up.lengthSq() < 0.5) up.set(1, 0, 0)
-    const side = vO2.set(0, 1, 0).cross(up).normalize()
-    for (const [fac, k] of [[attacker, 1], [defender, -1]] as const) {
-      const at = planet.pos.clone().addScaledVector(up, planet.def.radius + 90).addScaledVector(side, 60 * k)
-      this.spawnFleet(2 + Math.floor(Math.random() * 2), 1, at, 'patrol')
-      const f = this.fleets[this.fleets.length - 1]
-      if (f) {
-        f.faction = fac
-        f.talked = true
-        f.center.copy(planet.pos)
-        f.orbit = planet.def.radius + 90
-      }
-    }
-  }
-
   /** Gemiler ve filolar gezegenlerin içinden geçmez; yüzeyin `pad` kadar dışına itilir. */
   private keepOutOfPlanets(pos: Vector3, pad: number) {
     for (const planet of this.planets) {
@@ -5444,6 +5498,7 @@ class Game {
       this.combatThreat = 0
     }
     if (fresh) this.combatCrew = null
+    if (fleet.sortie) this.releaseSortie(fleet)
     if (fleet.crew !== undefined) this.combatCrew = (this.combatCrew ?? 0) + fleet.crew
     this.combatCount += fleet.count
     this.combatThreat = Math.max(this.combatThreat, fleet.threat)
@@ -5707,12 +5762,17 @@ class Game {
     this.fadeTo(() => {
       const count = this.combatCount
       const threat = this.combatThreat
+      const fac = this.combatFaction
+      const crew = this.combatCrew
       this.restoreMap()
       this.clearCombat()
       this.clearShots()
       shipForward(this.quat, vA)
       vB.copy(this.pos).addScaledVector(vA, -190)
-      this.spawnFleet(count, threat, vB, 'search')
+      const back = this.spawnFleet(count, threat, vB, 'search')
+      back.faction = fac ?? back.faction
+      back.funded = true
+      if (crew != null) back.crew = crew
       this.vis = Math.min(100, Math.max(this.vis, 60))
       this.mode = 'map'
       this.ending = false
@@ -5806,7 +5866,12 @@ class Game {
     this.mined.clear()
     this.regrow.clear()
     this.botT = 40
+    this.downT = 0
+    this.footGuardT = 0
     this.clearFleets()
+    this.sorties = []
+    this.brawls = []
+    this.warSeq = 0
     this.clearShots()
     this.squad = []
     this.clearEscorts()
@@ -5854,6 +5919,12 @@ class Game {
     this.homePatrolT = 90
     // Bütün türler baştan dünyada: her biri kendi ev sisteminde karakolla başlar.
     this.seedWorld()
+    // Tombişler Altın kuzenleriyle baştan müttefik (sonra bozuşabilirler). Oyuncu biriyse öteki ona yakın başlar.
+    if (this.originId !== 'tombis' && this.originId !== 'kepler452') this.botPacts.add(this.pactKey('kepler452', 'tombis'))
+    else {
+      const kin: OriginId = this.originId === 'tombis' ? 'kepler452' : 'tombis'
+      this.relOf(kin).rel = 40
+    }
     this.layoutUniverse(homeSystem(this.originId))
     this.up = { hull: 1, shield: 1, weapon: 1, engine: 1, stealth: 1 }
     this.parts = []
@@ -6066,6 +6137,7 @@ class Game {
       stranded: this.stranded.map((x) => ({ planetId: x.planetId, universe: x.universe, dir: this.v3(x.dir), crew: x.crew })),
       lastTalk: {},
       flags: { tour: this.tourDone, avlu: this.avluSeen, df: this.darkForestOn, gariban: this.garibanSeen, seen: [...this.raceSeen] },
+      war: this.warSnapshot(),
     }
   }
 
@@ -6131,6 +6203,7 @@ class Game {
     for (const id of g.bossDown ?? []) this.agaLeft.set(id, 0)
     this.botPacts = new Set(g.pacts ?? [])
     this.botStock = { ...(g.stock ?? {}) } as Partial<Record<OriginId, number>>
+    this.warRestore(g.war)
     this.razed = new Map(g.razed)
     this.nativesLeft = new Map(g.nativesLeft)
     this.mined = new Map(g.mined)
@@ -6527,6 +6600,18 @@ class Game {
     this.floats.push({ el, life: cls ? 1 : 0.8, pos: at.clone(), up: up?.clone() })
   }
 
+  /** Yüzen yazı (ör. Ninni'nin "Z z z"si): hasar sayısı gibi yükselip söner. */
+  private floatText(at: Vector3, text: string, color: number) {
+    const host = document.getElementById('floats')
+    if (!host) return
+    const el = document.createElement('span')
+    el.textContent = text
+    el.style.color = `#${color.toString(16).padStart(6, '0')}`
+    el.style.fontSize = '26px'
+    host.append(el)
+    this.floats.push({ el, life: 1.6, pos: at.clone() })
+  }
+
   private paintFloats() {
     for (let i = this.floats.length - 1; i >= 0; i--) {
       const item = this.floats[i]
@@ -6695,6 +6780,12 @@ class Game {
   }
 
   private removeFleet(fleet: Fleet) {
+    if (fleet.sortie) {
+      const s = this.sortieById(fleet.sortie)
+      fleet.sortie = undefined
+      if (s && fleet.count <= 0) this.dropSortie(s)
+      else if (s) s.fleetId = undefined
+    }
     if (fleet.drone && !this.fleets.some((f) => f !== fleet && f.drone)) this.questFlags.add('droneHit')
     else if (fleet.bomber && !this.fleets.some((f) => f !== fleet && f.bomber)) this.questEvent('bomberGone')
     const i = this.fleets.indexOf(fleet)
@@ -6703,8 +6794,40 @@ class Game {
     this.disposeMats(fleet.root)
   }
 
-  private clearFleets() {
+  /** keep: sistemden ayrılırken ırk filoları yok olmaz; sefere dönüşüp (eve ya da işlerine) yol almaya devam eder. */
+  private clearFleets(keep = false) {
+    if (keep) for (const f of this.fleets) if (!f.sortie && f.count > 0) this.ensureSortie(f)
     for (const f of [...this.fleets]) this.removeFleet(f)
+  }
+
+  /** Irk filosunun gemi ve mürettebatı bir üsten gelir (aynı sistemdeki üs önce); o üsten düşülür. */
+  private fundFleet(f: Fleet) {
+    f.funded = true
+    const fac = f.faction
+    f.crew ??= f.count * this.shipCrew()
+    if (!fac || fac === this.originId || f.gariban || f.small || f.scout || f.drone || f.bomber) return
+    const own = Object.values(this.colonies).filter((c) => c.owner === fac && !this.mine(c))
+    const c = (f.homeCol ? this.colonies[f.homeCol] : undefined) ?? own.filter((x) => x.universe === this.universeId).sort((a, b) => b.pop - a.pop)[0] ?? own.sort((a, b) => b.pop - a.pop)[0]
+    if (!c) return
+    f.homeCol = c.planetId
+    c.ships = Math.max(0, this.shipsOf(c) - f.count)
+    c.pop = Math.max(1, c.pop - (f.crew ?? 0))
+  }
+
+  /** Filo yarısını kaybetti ve geride: en yakın kendi üssüne ya da boş gezegene kaçar; kazanan peşine düşer. */
+  private fleetFlee(loser: Fleet, winner: Fleet) {
+    const s = this.ensureSortie(loser)
+    if (!s || s.flee) return
+    const w = this.ensureSortie(winner)
+    this.startFlee(s, w)
+    if (!s.flee) return
+    loser.state = 'patrol'
+    if (w) winner.state = 'patrol'
+    const where = this.defInfo(s.flee)?.def.name ?? ''
+    if (loser.pos.distanceTo(this.pos) < 700 && this.knownRace(s.by)) {
+      this.feed('↯', `${factionName(s.by)} filosu (${s.ships} gemi) ${where}'a kaçıyor${w ? `, ${factionName(w.by)} peşinde` : ''}`, 'info')
+      if (loser.pos.distanceTo(this.pos) < 400) this.toast(`${factionName(s.by)} kaçıyor → ${where}! ${w ? `${factionName(w.by)} peşinden iniyor.` : ''}`)
+    }
   }
 
   private nearestFleet(maxDist: number) {
@@ -7257,6 +7380,13 @@ class Game {
       ctx.font = '19px sans-serif'
       ctx.fillStyle = '#c9b89a'
       ctx.fillText(total ? `${total} koloni` : 'boş · Garibanlar', x, y + R + 24)
+      // O sistemde yoldaki seferler ve süren kara çatışmaları (tanıdığın ırklarınki).
+      const flying = this.sorties.filter((q) => q.uid === id && q.land == null && this.knownRace(q.by)).length
+      const fights = this.brawls.filter((q) => q.uid === id && this.knownRace(q.a.fac)).length
+      if (flying || fights) {
+        ctx.fillStyle = '#ff9a7a'
+        ctx.fillText([flying ? `🚀 ${flying} filo yolda` : '', fights ? `⚔ ${fights} çatışma` : ''].filter(Boolean).join(' · '), x, y + R + 46)
+      }
       if (here) {
         ctx.fillStyle = '#ffe27a'
         ctx.fillText('buradasın', x, y + 7)
@@ -7487,15 +7617,15 @@ class Game {
         this.sysSpots.push({ x, y, r: 26, route: { kind: 'hole', id: this.universeId, system: this.universeId }, name: 'kara delik' })
       }
     }
-    // Sen: en yakın gövdeye göre konum (ayrılmış çizimde de doğru yerde görünsün).
-    let me = proj(this.pos)
-    {
+    // Bir noktanın haritadaki yeri: en yakın gövdeye göre (ayrılmış çizimde de doğru yerde görünsün).
+    const place = (pos: Vector3) => {
+      let at = proj(pos)
       let near: Body | null = null
       let nd = Infinity
       for (const b of bodies) {
         const src = b.p ? b.p.pos : b.h ? b.h.pos : null
         if (!src) continue
-        const d = src.distanceTo(this.pos)
+        const d = src.distanceTo(pos)
         if (d < nd) {
           nd = d
           near = b
@@ -7504,14 +7634,112 @@ class Game {
       const src = near?.p?.pos ?? near?.h?.pos
       if (near && src && nd < 700) {
         const raw = proj(src)
-        const q = proj(this.pos)
-        me = { x: near.x + (q.x - raw.x), y: near.y + (q.y - raw.y) }
-        if (Math.hypot(me.x - near.x, me.y - near.y) < near.r + 8) {
-          const a = Math.atan2(me.y - near.y, me.x - near.x) || -Math.PI / 2
-          me = { x: near.x + Math.cos(a) * (near.r + 12), y: near.y + Math.sin(a) * (near.r + 12) }
+        const q = proj(pos)
+        at = { x: near.x + (q.x - raw.x), y: near.y + (q.y - raw.y) }
+        if (Math.hypot(at.x - near.x, at.y - near.y) < near.r + 8) {
+          const a = Math.atan2(at.y - near.y, at.x - near.x) || -Math.PI / 2
+          at = { x: near.x + Math.cos(a) * (near.r + 12), y: near.y + Math.sin(a) * (near.r + 12) }
+        }
+      }
+      return at
+    }
+    const me = place(this.pos)
+    // Canlı rota çizgisi: senden gideceğin yere (başka sistemse oraya giden eşiğe); harita açıkken sürekli güncellenir.
+    if (this.route) {
+      const r = this.route
+      const next = r.system === this.universeId ? null : this.nextGate(this.universeId, r.system)
+      const goal =
+        r.system === this.universeId
+          ? bodies.find((b) => (r.kind === 'planet' ? b.p?.def.id === r.id : r.kind === 'worm' ? b.h?.kind === 'worm' && b.h.to === r.id : b.h?.kind === 'hole'))
+          : bodies.find((b) => b.h?.kind === 'worm' && b.h.to === next)
+      if (goal) {
+        const dx = goal.x - me.x
+        const dy = goal.y - me.y
+        const L = Math.hypot(dx, dy)
+        if (L > goal.r + 14) {
+          const ux = dx / L
+          const uy = dy / L
+          const ex = goal.x - ux * (goal.r + 8)
+          const ey = goal.y - uy * (goal.r + 8)
+          ctx.save()
+          ctx.strokeStyle = 'rgba(255,226,122,0.95)'
+          ctx.lineWidth = 4
+          ctx.setLineDash([14, 10])
+          ctx.lineDashOffset = -((this.clockT * 40) % 24)
+          ctx.shadowColor = 'rgba(255,200,90,0.8)'
+          ctx.shadowBlur = 8
+          ctx.beginPath()
+          ctx.moveTo(me.x + ux * 12, me.y + uy * 12)
+          ctx.lineTo(ex, ey)
+          ctx.stroke()
+          ctx.setLineDash([])
+          // Ok ucu.
+          ctx.fillStyle = 'rgba(255,226,122,0.95)'
+          ctx.beginPath()
+          ctx.moveTo(ex, ey)
+          ctx.lineTo(ex - ux * 16 - uy * 8, ey - uy * 16 + ux * 8)
+          ctx.lineTo(ex - ux * 16 + uy * 8, ey - uy * 16 - ux * 8)
+          ctx.closePath()
+          ctx.fill()
+          ctx.restore()
+          const wp = this.waypoint()
+          const dist = wp ? Math.round(wp.distanceTo(this.pos)) : 0
+          const dest = r.system === this.universeId ? '' : ` → ${UNIVERSES[r.system].name}`
+          label(`${dist.toLocaleString('tr-TR')}${dest}`, (me.x + ex) / 2, (me.y + ey) / 2 - 8, '#ffe27a')
         }
       }
     }
+    // Yoldaki filolar (seferler): ırk renginde, gemi sayısıyla; inmiş çatışmalar ⚔.
+    ctx.font = '600 17px sans-serif'
+    for (const fl of this.fleets) {
+      if (!fl.faction || fl.gariban) continue
+      const q = place(fl.pos)
+      const s = this.sortieById(fl.sortie)
+      ctx.fillStyle = this.ownerColor(fl.faction)
+      ctx.beginPath()
+      ctx.moveTo(q.x, q.y - 8)
+      ctx.lineTo(q.x + 7, q.y)
+      ctx.lineTo(q.x, q.y + 8)
+      ctx.lineTo(q.x - 7, q.y)
+      ctx.closePath()
+      ctx.fill()
+      const tag = s ? (s.flee ? 'kaçıyor' : s.chase != null ? 'kovalıyor' : s.kind === 'raid' ? 'baskın' : s.kind === 'found' ? 'karakol' : 'dönüş') : ''
+      ctx.fillStyle = '#f3ead8'
+      ctx.fillText(`${fl.count}${tag ? ' · ' + tag : ''}`, q.x, q.y - 12)
+      if (s && !s.flee) {
+        const g = this.sortieGoal(s, vO7)
+        if (g) {
+          const t = place(g.pt)
+          ctx.save()
+          ctx.strokeStyle = this.ownerColor(fl.faction)
+          ctx.globalAlpha = 0.45
+          ctx.lineWidth = 2
+          ctx.setLineDash([4, 6])
+          ctx.beginPath()
+          ctx.moveTo(q.x, q.y)
+          ctx.lineTo(t.x, t.y)
+          ctx.stroke()
+          ctx.restore()
+        }
+      }
+    }
+    for (const b of this.brawls) {
+      if (b.uid !== this.universeId) continue
+      const body = bodies.find((x) => x.p?.def.id === b.planetId)
+      if (!body) continue
+      ctx.fillStyle = '#ff7a5a'
+      ctx.font = '700 22px sans-serif'
+      ctx.fillText('⚔', body.x + body.r + 10, body.y - body.r - 2)
+    }
+    if (this.groundWar && this.colonies[this.groundWar.planetId]?.universe === this.universeId) {
+      const body = bodies.find((x) => x.p?.def.id === this.groundWar?.planetId)
+      if (body) {
+        ctx.fillStyle = '#ff7a5a'
+        ctx.font = '700 22px sans-serif'
+        ctx.fillText('⚔', body.x + body.r + 10, body.y - body.r - 2)
+      }
+    }
+    ctx.font = '600 21px sans-serif'
     ctx.fillStyle = '#ffffff'
     ctx.beginPath()
     ctx.moveTo(me.x, me.y - 11)
@@ -8534,7 +8762,7 @@ class Game {
     this.jets.rotation.set(0, 0, 0)
   }
 
-  private layoutUniverse(id: UniId) {
+  layoutUniverse(id: UniId) {
     this.clearStones()
     if (this.jets) this.jets.visible = false
     this.clearOpp()
@@ -8859,7 +9087,11 @@ class Game {
       }
     }
     take('flip', 3)
-    take('betray', 1)
+    // Kuzenlerin kavgası (Tombişler ↔ Altınlar) finalde hep görünür: oyuncu ikisinden biri değilse.
+    if (this.originId !== 'tombis' && this.originId !== 'kepler452') {
+      pick.push({ kind: 'betray', uid: 'soluk', a: 'kepler452', b: 'tombis', planet: '', color: UNIVERSES.soluk.planets.find((p) => p.home)?.color ?? 0xf2c860 })
+    }
+    take('betray', pick.some((e) => e.kind === 'betray') ? 0 : 1)
     take('found', 1)
     take('pact', 1)
     // Senin geride bıraktığın üslerin de sonu gelir.
@@ -9066,6 +9298,8 @@ class Game {
     const year = fmt(this.finYearAt(i))
     let cap = ''
     if (ev.kind === 'pact') cap = `${year}. yıl · ${sys}: ${aName} ile ${bName} el sıkıştı. Birlikte komşularının gemilerini düşürdüler.`
+    else if (ev.kind === 'betray' && [ev.a, ev.b].includes('kepler452') && [ev.a, ev.b].includes('tombis'))
+      cap = `${year}. yıl · ${sys}: kuzenler bozuştu. Altınlar Tombişlerin beşiklerine taç diktirmek istedi; Tombişler ağladı, sonra vurdu. Aile kavgası galaksiye taştı.`
     else if (ev.kind === 'betray') cap = `${year}. yıl · ${sys}: ittifak uzun sürmedi. ${aName} ihanet etti; ${bName} arkadan vuruldu.`
     else if (ev.kind === 'found') cap = `${year}. yıl · ${sys}: ${aName}, ${ev.planet} gezegenindeki Garibanları kökünden kazıdı.`
     else if (ev.b === this.originId) cap = `${year}. yıl · ${sys}: geride bıraktığın ${ev.planet} üssü düştü. ${aName} senin bayrağını indirdi, halkını kılıçtan geçirdi.`
@@ -9450,7 +9684,7 @@ class Game {
     this.audio.warp()
     this.fadeTo(() => {
       this.clearCombat()
-      this.clearFleets()
+      this.clearFleets(true)
       this.clearLoot()
       this.layoutUniverse(to)
       const saved = this.returns[to]
@@ -9846,17 +10080,24 @@ class Game {
     if (this.launchT > 0) return
     this.launchT = 55 + Math.random() * 40
     if (this.fleets.filter((f) => !f.gariban && !f.bomber).length >= 3) return
-    const hostile = Object.values(this.colonies).filter((c) => c && c.universe === this.universeId && !this.mine(c) && !friendly(this.rel[c.owner]))
+    // Hangarında gemisi ve askeri olan üs filo kaldırır (gemiler ve mürettebat o üsten düşer).
+    const hostile = Object.values(this.colonies).filter((c) => c && c.universe === this.universeId && !this.mine(c) && !friendly(this.rel[c.owner]) && this.shipsOf(c) >= 1 && c.pop >= 4)
     if (!hostile.length) return
     const c = hostile[Math.floor(Math.random() * hostile.length)]
     const planet = this.planetOf(c)
     if (!planet) return
     const up = this.worldDir(c.dir, planet, new Vector3())
     const at = planet.pos.clone().addScaledVector(up, planet.def.radius + 24)
-    const n = Math.round(2 + this.tierMul(c.owner) + Math.random())
+    const n = Math.min(this.shipsOf(c), Math.round(2 + this.tierMul(c.owner) + Math.random()))
+    const crew = Math.min(Math.floor(c.pop) - 2, n * this.shipCrew())
     const hunt = this.vis > 40 && this.layer === 'ship'
     const f = this.spawnFleet(n, 1 + (this.tierMul(c.owner) - 1) * 2, at, hunt ? 'hunt' : 'patrol')
     f.faction = c.owner
+    f.homeCol = c.planetId
+    f.crew = crew
+    f.funded = true
+    c.ships = this.shipsOf(c) - n
+    c.pop -= crew
     this.fx.column(at, up, WAR[c.owner].color, 30, 3, 1.2)
     this.feed('🚀', `${factionName(c.owner)}, ${c.planetName} gezegeninden ${n} gemi kaldırdı${hunt ? ' — seni arıyorlar' : ''}`, hunt ? 'bad' : 'info')
   }
@@ -9940,38 +10181,17 @@ class Game {
     document.getElementById('opp-mark')?.classList.add('hidden')
   }
 
+  /** Senin kolonine baskın: düşman ırk gerçek gemi ve askerle yola çıkar (sefer). Uyarı süresi, filonun
+   *  varış süresidir; yetişirsen askerler dalga olarak iner, yetişemezsen üs kendi gücüyle (aynı kuralla) savunur. */
   private raidTick(dt: number) {
     if (this.raid) {
-      this.raid.t -= dt
       const c = this.colonies[this.raid.planetId]
-      if (!c || !this.mine(c)) {
+      const s = this.sortieById(this.raid.sid)
+      if (!c || !this.mine(c) || !s) {
         this.raid = null
         return
       }
-      if (this.raid.t <= 0) {
-        // Yetişemedin: üs kendi gücüyle savunur; güçlüyse püskürtür, zayıfsa hasar alır ya da düşer.
-        const by = this.raid.by
-        this.raid = null
-        const tPow = c.turrets.reduce((a, t) => a + (t.alive ? turretLvlMul(t.lvl ?? 1) * (t.kind === 'hava' ? 1.3 : 1) : 0), 0)
-        const def = (c.level * 2 + tPow + this.colonyPlan(c).soldiers / 3) * (c.posture === 'savunma' ? 1.3 : 1)
-        const atk = 3 + Math.random() * 6
-        if (def >= atk) {
-          this.feed('🛡', `${c.planetName} saldırıyı kendi püskürttü`, 'good')
-          this.toast(`${c.planetName}: taretlerin ve halkın ${factionName(by)} saldırısını püskürttü.`)
-        } else {
-          c.hull -= c.hullMax * 0.45
-          c.pop = Math.max(1, c.pop - 2)
-          if (c.hull <= 0 && c.kind !== 'main') {
-            this.flipOwner(c, this.planetOf(c), by)
-            this.feed('⚠', `${c.planetName} düştü: ${factionName(by)} aldı`, 'bad')
-            this.toast(`⚠ ${c.planetName} kolonini ${factionName(by)} ele geçirdi. Geri almak için ekibinle saldır.`)
-          } else {
-            c.hull = Math.max(1, c.hull)
-            this.feed('⚠', `${c.planetName} hasar aldı`, 'bad')
-            this.toast(`${c.planetName} saldırıda hasar aldı ve nüfus kaybetti. Taret ekle, üssü büyüt.`)
-          }
-        }
-      }
+      if (s.land != null) this.raid.t = 0
       return
     }
     if (!this.tutorialAt('gate')) return
@@ -9982,13 +10202,23 @@ class Game {
     const foes = ORIGINS.map((o) => o.id).filter((id) => id !== this.originId && !friendly(this.rel[id]))
     if (!mineList.length || !foes.length) return
     const c = mineList[Math.floor(Math.random() * mineList.length)]
-    const by = foes[Math.floor(Math.random() * foes.length)]
-    this.raid = { planetId: c.planetId, by, t: 75 }
+    // Saldıran: o sisteme ya da komşusuna üssü olan, askeri yeten düşman.
+    const near = (x: Colony) => x.universe === c.universe || UNIVERSES[x.universe].holes.some((h) => h.kind === 'worm' && h.to === c.universe)
+    const bases = Object.values(this.colonies)
+      .filter((x) => x && foes.includes(x.owner) && !this.mine(x) && x.pop >= 5 && this.shipsOf(x) >= 1 && !this.standingOn(x.planetId))
+      .sort((a, b) => Number(near(b)) - Number(near(a)) || b.pop - a.pop)
+    const src = bases[0]
+    if (!src) return
+    const troops = Math.max(3, Math.floor(src.pop * 0.6))
+    const s = this.launchSortie(src, 'raid', c.planetId, c.universe, troops, Math.ceil(troops / 3))
+    if (!s) return
+    const by = src.owner
+    this.raid = { planetId: c.planetId, by, t: this.sortieEta(s), sid: s.id }
     this.route = { kind: 'planet', id: c.planetId, system: c.universe }
     this.routeByQuest = false
     this.audio.warning()
-    this.feed('⚠', `${c.planetName} saldırı altında!`, 'bad')
-    this.toast(`⚠ ${factionName(by)} ${c.planetName} kolonine saldırıyor! 75 sn içinde in ve savun — rota kuruldu.`)
+    this.feed('⚠', `${factionName(by)} ${s.ships} gemi, ${s.troops} askerle ${c.planetName} kolonine geliyor!`, 'bad')
+    this.toast(`⚠ ${factionName(by)} ${c.planetName} kolonine ${s.troops} askerle geliyor (${src.planetName}'dan, ~${Math.round(this.raid.t)} sn)! Yetiş ve savun — rota kuruldu.`)
   }
 
   /** Uzay savaşı taktikleri: Tab hedef seç, B kaçınma takla (kısa dokunulmazlık), 1–3 eşlik gemisi emirleri. */
@@ -10779,6 +11009,9 @@ class Game {
     fleet.around = planet
     fleet.offset = at.clone().sub(planet.pos)
     fleet.stashed = true
+    fleet.funded = true
+    if (fac) fleet.faction = fac
+    if (crewKnown != null) fleet.crew = crewKnown
     // Yarıda kalan çatışma sürer: yeniden diyalog açılmaz.
     fleet.talked = true
     if (small) this.homePatrols++
@@ -10805,6 +11038,7 @@ class Game {
       if (f.state !== 'hunt' || !f.faction || f.small || f.bomber || f.drone || f.gariban || f.scout || f.stashed) continue
       if (!this.hostileToPlayer(f.faction)) continue
       if (f.pos.distanceTo(planet.pos) > planet.def.radius + 520) continue
+      if (f.sortie) this.releaseSortie(f)
       list.push({ faction: f.faction, n: f.count, crew: f.crew ?? f.count * this.shipCrew(), threat: f.threat })
       this.removeFleet(f)
     }
@@ -10962,6 +11196,7 @@ class Game {
         f.faction = fac
         f.talked = true
         f.crew = live
+        f.funded = true
         f.lastKnown.copy(this.pos)
       },
     })
@@ -11396,7 +11631,7 @@ class Game {
     if (!planet || !c || this.mine(c) || !this.hostileToPlayer(c.owner) || this.mode !== 'map') return
     if (this.silent && this.vis < 25) return
     // Yakındaki devriye filoları (aynı ırk) da yardıma gelir.
-    const helpers = this.fleets.filter((f) => f.faction === c.owner && !f.bomber && !f.gariban && f.pos.distanceTo(planet.pos) < planet.def.radius + 420)
+    const helpers = this.fleets.filter((f) => f.faction === c.owner && !f.bomber && !f.gariban && !f.sortie && f.pos.distanceTo(planet.pos) < planet.def.radius + 420)
     const garrison = this.wingOf(c)
     if (!garrison && !helpers.length) return
     this.strafeT -= dt
@@ -11446,7 +11681,13 @@ class Game {
     this.footView.addScaledVector(vA, -this.footView.dot(vA))
     if (this.footView.lengthSq() < 1e-6) this.footView.copy(this.footForward)
     this.footView.normalize()
-    const axes = this.axes()
+    // Baygınken yerde yatarsın: yürüyemez, vuramazsın.
+    this.footGuardT = Math.max(0, this.footGuardT - dt)
+    if (this.downT > 0) {
+      this.downT -= dt
+      if (this.downT <= 0) this.getUp()
+    }
+    const axes = this.downT > 0 ? { ...this.axes(), f: 0, s: 0 } : this.axes()
     const wish = Math.min(1, Math.hypot(axes.f, axes.s))
     // Sürükleme / fare: yürürken bakış yönünü çevirir; dururken kamerayı karakterin çevresinde döndürür.
     const look = -this.input.mouseX * 0.0022 * this.save.settings.sens
@@ -11526,7 +11767,7 @@ class Game {
     this.pos.copy(center).addScaledVector(vA, radius + this.footAlt)
     this.poseWalker()
     this.updateLocals(dt)
-    this.tryPunch()
+    if (this.downT <= 0) this.tryPunch()
     this.updateGround(dt)
     this.punchCd = Math.max(0, this.punchCd - dt)
     this.powerT = Math.max(0, this.powerT - dt)
@@ -11558,12 +11799,32 @@ class Game {
     // Gemi kendi üssünde park ederken tersane onu yavaşça onarır.
     if (planet && c && this.mine(c) && this.hull < this.hullMax) this.hull = Math.min(this.hullMax, this.hull + 2 * dt)
   }
-  /** Can bitti: bayılırsın, ölmezsin (ama düşmanın gezegeninde gemine geri çekilirsin). */
+  /** Can bitti: bayılırsın, ölmezsin. Kendi üssündeysen halkın seni çekirdeğe taşır; başka yerde olduğun yere
+   *  yığılırsın (3 sn, dokunulmaz), sonra kalkarsın. Seni kendiliğinden gemiye bindirmez: savaştan sen çıkarsın. */
+  downT = 0
+  private getUp() {
+    this.downT = 0
+    this.hp = Math.max(this.hp, Math.round(this.hpMax * 0.35))
+    this.hitCd = Math.max(this.hitCd, 0.5)
+    this.footGuardT = 2
+    // Kalkarken çevredeki düşmanları iter (üstüne çullanmış kalabalıktan bir nefes).
+    const planet = this.footPlanet
+    if (planet) {
+      vO1.copy(this.pos).sub(planet.pos).normalize()
+      for (const u of this.units) {
+        if (!u.alive || !this.hostileToPlayer(u.faction) || this.arc(u.dir, vO1, planet.def.radius) > 6) continue
+        this.slideAway(u.dir, vO1, 4, planet.def.radius)
+      }
+    }
+    this.toast('Kalktın! Canın %35. Çekil, üssüne dön ya da gemine bin (L).')
+  }
+  footGuardT = 0
   private knockedOut() {
     const planet = this.footPlanet
     this.hp = Math.round(this.hpMax * 0.35)
     this.hurtV = 1
     if (!planet) return
+    if (this.downT > 0) return
     const c = this.colonyHere(planet)
     if (c && this.mine(c)) {
       const core = this.worldDir(c.dir, planet, new Vector3())
@@ -11574,14 +11835,10 @@ class Game {
       this.feed('✚', 'Bayıldın: üsse taşındın', 'bad')
       return
     }
-    if (this.shipReady()) {
-      const d = new Vector3().copy(this.parkedShip).sub(planet.pos).normalize()
-      this.pos.copy(planet.pos).addScaledVector(d, planet.def.radius + this.footAlt)
-      this.boardPick = new Set(this.units.filter((u) => u.alive && u.squad))
-      this.toast('Ağır yaralandın: ekibin seni gemiye taşıdı. Üssüne dön, orada iyileşirsin.')
-      this.feed('✚', 'Bayıldın: gemine çekildin', 'bad')
-      this.board()
-    }
+    this.hp = 1
+    this.downT = 3
+    this.toast('Bayıldın! 3 sn yerdesin (vurulmazsın), sonra kalkacaksın.')
+    this.feed('✚', 'Bayıldın: yere yığıldın', 'bad')
   }
 
   private poseWalker() {
@@ -11596,6 +11853,8 @@ class Game {
     this.quat.setFromRotationMatrix(basis)
     this.walker.position.copy(this.pos)
     this.walker.quaternion.copy(this.quat)
+    // Baygın: yan yatar.
+    if (this.downT > 0) this.walker.rotateZ(Math.PI / 2 * Math.min(1, (3 - this.downT) * 3))
     this.walker.visible = true
     this.punchT = Math.max(0, this.punchT - 0.016)
     const jumping = !this.grounded
@@ -11747,7 +12006,32 @@ class Game {
       const peaceful = Boolean(planet.def.home && this.isHome()) || local.friendly
       let engaged = false
       let moved = false
-      if (onFoot) {
+      // Karakol kurmaya gelen başka ırkın askerleri: Garibanlar (sana daha yakın değilse) onlara saldırır.
+      const rv = peaceful ? null : this.raiderNear(local, R)
+      const vsRaider = Boolean(rv && !(onFoot && gap < 40 && gap < rv.d))
+      if (rv && vsRaider) {
+        engaged = true
+        const tu = rv.u
+        if (local.boss) {
+          local.stoneT = (local.stoneT ?? 2) - dt
+          if (rv.d > 14) {
+            this.slideToward(local.home, tu.dir, 4 * dt, R)
+            moved = true
+          } else if ((local.stoneT ?? 0) <= 0) {
+            local.stoneT = 2.3 + Math.random() * 0.8
+            local.attack = 0.4
+            this.throwStone(local, planet, tu)
+          }
+        } else if (rv.d > 2.6) {
+          this.slideToward(local.home, tu.dir, Math.min(rv.d - 2.4, 6.5 * dt), R)
+          moved = true
+        } else if (local.cool <= 0) {
+          local.cool = 1.3
+          local.attack = 0.35
+          this.attackSound(local.rig, local.root.position, 0.7)
+          this.botHit(tu, 4, planet)
+        }
+      } else if (onFoot) {
         engaged = !peaceful && gap < 40
         // Ağa uzak durur (7–14 birim) ve taş atar; yakına gelirsen geri çekilir.
         if (local.boss && !peaceful) {
@@ -11841,7 +12125,7 @@ class Game {
       local.root.position.copy(planet.pos).addScaledVector(vC, R + 1.05 + hop)
       local.root.scale.setScalar(local.base * grow)
       // Yüzü: kovalıyorsa sana/gemine, boştaysa yürüdüğü yere.
-      const face = engaged || !local.goal ? vA : local.goal
+      const face = vsRaider && rv ? rv.u.dir : engaged || !local.goal ? vA : local.goal
       const toward = vD.copy(face).addScaledVector(vC, -face.dot(vC))
       if (toward.lengthSq() > 1e-6) {
         toward.normalize()
@@ -12412,6 +12696,8 @@ class Game {
 
   private footHurt(dmg: number) {
     if (this.god) return
+    // Baygınken ve kalktıktan sonraki 2 sn vurulmazsın.
+    if (this.downT > 0 || this.footGuardT > 0) return
     const planet = this.footPlanet
     dmg = Math.max(1, Math.round(dmg * this.skillGuardMul()))
     this.hitCd = Math.max(this.hitCd, 1)
@@ -12595,18 +12881,23 @@ class Game {
       for (const u of this.units.slice()) {
         if (!u.alive || !this.hostileToPlayer(u.faction)) continue
         if (this.arc(u.dir, myDir, R) > sk.radius) continue
-        if (sk.id === 'mind' || sk.id === 'roots') u.cool = Math.max(u.cool, sk.id === 'mind' ? 4 : 3)
-        if (sk.id === 'roots') u.attack = 0
+        if (sk.id === 'mind' || sk.id === 'roots' || sk.id === 'lullaby') u.cool = Math.max(u.cool, sk.id === 'roots' ? 3 : 4)
+        if (sk.id === 'roots' || sk.id === 'lullaby') u.attack = 0
         if (sk.id === 'tide') this.slideAway(u.dir, myDir, 8, R)
         if (sk.dmg) this.hitUnit(u, sk.dmg, myDir, planet, true, 'player')
       }
       for (const l of this.locals) {
         if (!l.alive || l.friendly) continue
         if (this.arc(l.home, myDir, R) > sk.radius) continue
-        if (sk.id === 'mind' || sk.id === 'roots') l.cool = Math.max(l.cool, 4)
+        if (sk.id === 'mind' || sk.id === 'roots' || sk.id === 'lullaby') l.cool = Math.max(l.cool, 4)
         if (sk.id === 'tide') this.slideAway(l.home, myDir, 6, R)
         if (sk.dmg) this.hitLocal(l, sk.dmg, planet, myDir, 'player')
       }
+    }
+    if (sk.id === 'lullaby') {
+      // Ninni: esneyen dev kafa; sen ve ekibin biraz dinlenirsiniz.
+      this.hp = Math.min(this.hpMax, this.hp + this.hpMax * 0.15)
+      for (const u of this.units) if (u.alive && (u.squad || (!u.invader && u.faction === this.originId))) u.hull = Math.min(u.hullMax, u.hull + u.hullMax * 0.2)
     }
     if (sk.id === 'tide' || sk.id === 'roots') {
       this.hull = Math.min(this.hullMax, this.hull + this.hullMax * 0.25)
@@ -12677,11 +12968,11 @@ class Game {
       this.audio.attackFx(sk.sound, 0.9 * this.earGain(at))
       const dmg = Math.round((sk.dmg || 18) * 0.6)
       for (const u of foes) {
-        if (sk.id === 'mind' || sk.id === 'roots') u.cool = Math.max(u.cool, 3)
+        if (sk.id === 'mind' || sk.id === 'roots' || sk.id === 'lullaby') u.cool = Math.max(u.cool, 3)
         if (sk.id === 'tide') this.slideAway(u.dir, h.dir, 6, R)
         this.hitUnit(u, dmg, h.dir, planet, true, 'unit', this.unitLabel(h))
       }
-      if (sk.id === 'tide' || sk.id === 'roots' || sk.id === 'halo' || sk.id === 'shell') for (const u of this.units) if (u.alive && u.squad) u.hull = Math.min(u.hullMax, u.hull + u.hullMax * 0.2)
+      if (sk.id === 'tide' || sk.id === 'roots' || sk.id === 'halo' || sk.id === 'shell' || sk.id === 'lullaby') for (const u of this.units) if (u.alive && u.squad) u.hull = Math.min(u.hullMax, u.hull + u.hullMax * 0.2)
       this.feed('✦', `${this.unitLabel(h)}: ${sk.name} (${foes.length} düşman)`, 'good')
       this.skillBanner(sk.name, `${this.unitLabel(h)} yeteneğini kullandı · ${foes.length} düşman`, sk.color, 1.6)
       break
@@ -12715,6 +13006,15 @@ class Game {
         fx.puff(at, 0x1a0a14, 10, 2.2, 1.0, up)
         fx.puff(at, 0xff2a6a, 6, 1.4, 0.6, up, true)
         fx.ring(at, up, color, 6, 0.4)
+        break
+      case 'lullaby':
+        // Ninni: dev kafa esner; pembe yumuşak dalgalar ve uçuşan uyku baloncukları (Z).
+        fx.wave(this.pos, color, radius, 1.1)
+        fx.ring(at, up, color, radius, 1.0, 0.06)
+        window.setTimeout(() => fx.ring(at, up, 0xfff0f6, radius * 0.6, 0.8, 0.04), 260)
+        window.setTimeout(() => fx.ring(at, up, color, radius * 1.15, 0.9, 0.03), 520)
+        fx.puff(at, 0xffe0ee, 14, 2.6, 1.6, up, true)
+        this.floatText(at.clone().addScaledVector(up, 3), 'Z z z', color)
         break
       case 'mind':
         fx.wave(this.pos, color, radius, 0.8)
@@ -13368,10 +13668,53 @@ class Game {
     return from[Math.floor(Math.random() * from.length)]
   }
 
+  /** Dalgadaki askerler gerçek: saldıran ırkın üslerinden düşülür (yakın sistemdekiler önce). */
+  private drawTroops(fac: OriginId, want: number, uid: UniId) {
+    if (fac === this.originId) return 0
+    let got = 0
+    const list = Object.values(this.colonies)
+      .filter((c) => c.owner === fac && !this.mine(c) && !this.standingOn(c.planetId))
+      .sort((a, b) => Number(b.universe === uid) - Number(a.universe === uid) || b.pop - a.pop)
+    for (const c of list) {
+      const take = Math.min(want - got, Math.floor(c.pop - 2))
+      if (take > 0) {
+        c.pop -= take
+        got += take
+      }
+      if (got >= want) break
+    }
+    return got
+  }
+
   private startWave(c: Colony) {
-    c.state = 'wave'
     c.attacker = c.attacker ?? this.pickAttacker(c)
-    c.queue = waveRoster(c.wave + 1)
+    const roster = waveRoster(c.wave + 1)
+    let n = c.waveN ?? 0
+    c.waveN = 0
+    // Baskın filosuyla gelen asker sayısı kadar iner; yoksa saldıran ırk üslerinden asker çeker.
+    if (!n) n = this.drawTroops(c.attacker, roster.length, c.universe)
+    if (n <= 0 && !c.waveN) {
+      // Bu ırkın askeri tükendiyse başka bir düşman dener.
+      for (const o of ORIGINS.map((x) => x.id).filter((id) => id !== c.owner && id !== this.originId && (!this.mine(c) || !friendly(this.rel[id])))) {
+        n = this.drawTroops(o, roster.length, c.universe)
+        if (n > 0) {
+          c.attacker = o
+          break
+        }
+      }
+    }
+    // Eğitimdeki ilk dalga her durumda gelir.
+    if (n <= 0 && this.mine(c) && this.quest().id === 'wave') n = roster.length
+    if (n <= 0) {
+      c.state = 'idle'
+      c.countdown = this.waveGap(c)
+      if (this.mine(c)) this.toast(`${factionName(c.attacker)} saldıracak asker bulamadı; dalga gelmedi.`)
+      c.attacker = null
+      return
+    }
+    while (roster.length < n) roster.push(roster.length % 4 === 3 ? 'brute' : 'runner')
+    c.state = 'wave'
+    c.queue = roster.slice(0, n)
     c.spawnT = 0.6
     this.waveBearing = Math.random() * Math.PI * 2
     const who = factionName(c.attacker)
@@ -13457,11 +13800,15 @@ class Game {
         }
         this.units = raid
         this.tracers?.clear()
-      } else {
+      }
+      const survivors = raid.length ? 0 : this.units.filter((u) => u.alive && u.invader && u.faction === conqueror && !u.brawl).length
+      if (!raid.length) {
         for (const u of this.units) if (u.invader) u.alive = false
         this.clearGround()
       }
       this.flipOwner(c, planet, conqueror)
+      // Üssü alan saldırganların sağ kalanları yeni üssün nüfusu olur.
+      if (survivors) c.pop = Math.max(c.pop, survivors)
       for (const u of raid) {
         u.squad = false
         u.colonyId = c.planetId
@@ -13481,6 +13828,12 @@ class Game {
       return
     }
     const wasMine = this.mine(c)
+    // Üssü yıkan saldırganların sağ kalanları evlerine döner (yok olmazlar).
+    if (conqueror && conqueror !== this.originId) {
+      const surv = this.units.filter((u) => u.alive && u.invader && u.faction === conqueror && !u.brawl).length
+      const home = surv ? this.nearestOwn(conqueror, c.universe) : null
+      if (home) home.pop += surv
+    }
     this.clearGround()
     this.detachColony(c)
     delete this.colonies[c.planetId]
@@ -13601,8 +13954,9 @@ class Game {
 
   private updateSettlers(c: Colony, planet: Planet, dt: number) {
     const cap = this.capOf(c)
-    c.pop = Math.min(c.pop, cap)
-    const target = Math.floor(c.pop)
+    if (this.mine(c)) c.pop = Math.min(c.pop, cap)
+    // Sınır üstü askerler kışlada bekler: sahadakiler düştükçe çıkar.
+    const target = Math.floor(Math.min(c.pop, cap))
     let alive = 0
     let heroes = 0
     let workers = 0
@@ -13654,7 +14008,9 @@ class Game {
   }
 
   private killUnit(u: Unit, planet: Planet, credit: boolean) {
+    const was = u.alive
     u.alive = false
+    if (was && u.brawl) this.brawlLoss(u)
     this.flash.forget(u.root)
     this.mapRoot.remove(u.root)
     this.disposeMats(u.root)
@@ -13709,7 +14065,7 @@ class Game {
     return `${ours ? '' : u.invader ? 'İstilacı ' : ''}${u.spec.name}${ours ? '' : ''}`
   }
 
-  private hitLocal(local: Local, dmg: number, planet: Planet, from?: Vector3, by: HitBy = 'player') {
+  private hitLocal(local: Local, dmg: number, planet: Planet, from?: Vector3, by: HitBy = 'player', quiet = false) {
     const R = planet.def.radius
     local.hull -= dmg
     // Ağa canı yarıya inince çığlık atar (bir kez).
@@ -13721,14 +14077,14 @@ class Game {
     else vJ.copy(this.pos).sub(planet.pos).normalize()
     this.impact(local.root.position, dmg, local.rig, 0xffe2b0, vK.copy(local.home), by)
     this.audio.voice(nativeLook(planet.def).id, local.hull <= 0 ? 'die' : 'hurt', this.earGain(local.root.position))
-    if (by !== 'player') this.feed('▲', 'Ekibin → yerli', 'good')
+    if (by !== 'player' && !quiet) this.feed('▲', 'Ekibin → yerli', 'good')
     this.slideAway(local.home, vJ, 0.9, R)
     local.ldir.copy(this.toLocal(local.home, planet, vH))
     if (local.hull <= 0) {
       local.alive = false
       this.flash.forget(local.root)
       local.root.visible = false
-      this.addScore(12)
+      if (!quiet) this.addScore(12)
       this.spawnBoom(local.root.position, 0.4, 0xffd2b4)
       if (!local.friendly) this.nativesLeft.set(planet.def.id, Math.max(0, this.nativesLeftOf(planet) - 1))
       if (local.boss) {
@@ -13736,14 +14092,16 @@ class Game {
         this.agaLeft.set(planet.def.id, left)
         this.addScore(40)
         this.spawnBoom(local.root.position, 0.9, 0xffc060)
-        if (left === 0) {
+        if (quiet) {
+          // Başka bir ırkın askerleri düşürdü: sana ödül ve duyuru yok.
+        } else if (left === 0) {
           this.skillBanner('Gariban Ağası düştü', 'Reisleri yenilince kalan Garibanların yüreği ağzına geldi: daha az can, daha zayıf vuruş.', 0xffc060, 4)
           for (const l of this.locals) if (l.alive && !l.friendly) l.hull = Math.min(l.hull, 8)
         } else this.toast(`Bir Ağa düştü; ${left} Ağa daha var.`)
       }
       if (this.locals.every((l) => !l.alive)) {
         this.cleared.add(planet.def.id)
-        this.toast(`${planet.def.name} yerlilerinden temizlendi. Karakol kurunca türün burada çoğalır (B).`)
+        if (!quiet) this.toast(`${planet.def.name} yerlilerinden temizlendi. Karakol kurunca türün burada çoğalır (B).`)
       }
     }
   }
@@ -13776,7 +14134,7 @@ class Game {
     // Komutan ekipteyse: herkes %25 sert vurur ve yavaşça iyileşir.
     this.squadCommander = this.units.some((u) => u.squad && u.kind === 'commander')
     if (this.squadCommander) for (const u of this.units) if (u.squad && u.hull < u.hullMax) u.hull = Math.min(u.hullMax, u.hull + 1.5 * dt)
-    const crew = this.units.some((u) => u.squad || u.fallen || u.chaser)
+    const crew = this.units.some((u) => u.squad || u.fallen || u.chaser || u.brawl)
     if (!c && !crew) {
       if (this.units.length) this.clearGround()
       return
@@ -13817,6 +14175,8 @@ class Game {
         // Baskın ekibi daha uzağı görür; düşman yerleşimci baskıncıyı da istilacı gibi karşılar.
         let sight = !u.invader && (v.invader || v.squad) ? 34 : u.squad ? 22 : 10
         if (u.squad) sight = this.squadOrder === 'saldir' ? 40 : this.squadOrder === 'bekle' ? 15 : 22
+        // Kara çatışmasının askerleri rakip tarafı gezegenin her yerinde bulur (aynı çatışmanın öteki tarafı).
+        if (u.brawl && v.brawl === u.brawl) sight = 400
         else if (u.kind === 'worker') sight = 3 // işçi savaşmaz; yalnız dibine geleni iter
         else if (!u.invader && c && c.owner === u.faction && sight > 10) {
           const ord = c.order ?? 'serbest'
@@ -13834,11 +14194,11 @@ class Game {
           radius = v.spec.radius
         }
       }
-      if (u.squad && !peaceful) {
+      if ((u.squad || u.raider) && !peaceful) {
         for (const local of this.locals) {
-          if (!local.alive || local.friendly) continue
+          if (!local.alive || (local.friendly && !u.raider)) continue
           const d = this.arc(u.dir, local.home, R)
-          if (d < 30 && d < best) {
+          if (d < (u.raider ? 400 : 30) && d < best) {
             best = d
             kind = 'local'
             prey = local
@@ -13976,7 +14336,7 @@ class Game {
         if (u.squad && (kind === 'unit' || kind === 'turret' || kind === 'core')) this.breakPeace(kind === 'unit' && enemy ? enemy.faction : c?.owner)
         if (kind === 'player') this.footHurt(dmg)
         else if (kind === 'unit' && enemy) this.hitUnit(enemy, dmg, u.dir, planet, u.faction === this.originId, 'unit', this.unitLabel(u))
-        else if (kind === 'local' && prey) this.hitLocal(prey, dmg, planet, u.dir, 'unit')
+        else if (kind === 'local' && prey) this.hitLocal(prey, dmg, planet, u.dir, 'unit', !u.squad)
         else if (kind === 'turret' && turret && c) {
           turret.hull -= dmg
           this.surfacePos(target, planet, 1.5, vM)
@@ -14415,7 +14775,7 @@ class Game {
     // Kendi türünün üssü varsa oraya sığınırlar.
     const c = this.colonies[planet.def.id]
     if (c && c.owner === faction && !this.mine(c)) {
-      c.pop = Math.min(this.capOf(c), c.pop + live)
+      c.pop += live
       this.feed('⬇', `${live} ${factionName(faction)} mürettebatı ${planet.def.name} üssüne düştü`, 'info')
       return live
     }
@@ -14632,16 +14992,26 @@ class Game {
      Bir ırk, bulunduğun gezegendeki (odak) başka bir ırkın üssüne saldırırsa sonuç hemen hesaplanmaz: indirme gemisi
      iner, istilacılar çıkar, savunmacılarla çatışır. Savunmacılar ve çekirdek düşerse üs el değiştirir; istilacılar
      ölürse çıkarma püskürtülür. Uzaklaşırsan sonuç eski usul (güç oranıyla) hesaplanır. */
-  groundWar: { planetId: string; by: OriginId; t: number; drop: { root: Group; t: number; ldir: Vector3 } | null; landed: boolean } | null = null
-  private startGroundWar(v: Colony, by: OriginId) {
+  groundWar: { planetId: string; by: OriginId; t: number; drop: { root: Group; t: number; ldir: Vector3 } | null; landed: boolean; sid?: number; n: number; reserve: number; at?: Vector3 } | null = null
+  startGroundWar(v: Colony, by: OriginId, s?: Sortie, at?: Vector3) {
     if (this.groundWar) return false
     const planet = this.planetOf(v)
     if (!planet || planet !== this.focusPlanet || this.mine(v)) return false
-    this.groundWar = { planetId: v.planetId, by, t: 0, drop: null, landed: false }
+    const n = s ? s.troops : 4 + Math.min(4, Math.floor(this.tierMul(by) * 2))
+    this.groundWar = { planetId: v.planetId, by, t: 0, drop: null, landed: false, sid: s?.id, n, reserve: 0, at }
+    if (s) {
+      s.land = -1
+      const f = s.fleetId ? this.fleets.find((x) => x.id === s.fleetId) : undefined
+      if (f) {
+        f.sortie = undefined
+        this.removeFleet(f)
+        s.fleetId = undefined
+      }
+    }
     this.meetRace(by, `${v.planetName}'daki üsse çıkarma yaparken gördün.`)
     this.meetRace(v.owner, `${v.planetName}'daki üslerini gördün.`)
-    this.feed('⚔', `${factionName(by)}, ${factionName(v.owner)} üssüne (${v.planetName}) çıkarma yapıyor`, 'info')
-    this.toast(`${factionName(by)} gemisi ${v.planetName}'daki ${factionName(v.owner)} üssüne asker indiriyor!`)
+    this.feed('⚔', `${factionName(by)}, ${factionName(v.owner)} üssüne (${v.planetName}) ${n} asker indiriyor`, 'info')
+    this.toast(`${factionName(by)} gemisi ${v.planetName}'daki ${factionName(v.owner)} üssüne ${n} asker indiriyor!`)
     return true
   }
   private endGroundWar() {
@@ -14656,32 +15026,45 @@ class Game {
     }
     this.groundWar = null
   }
-  /** Uzaklaşınca: sonuç güç oranıyla (eski usul). */
-  private resolveRaidAbstract(v: Colony, by: OriginId) {
-    const own = Object.values(this.colonies).filter((c) => c.owner === by)
-    const best = own.reduce((m, c) => Math.max(m, c.level * 2 + c.turrets.length), 0)
-    const sa = best + 1
-    const sb = v.level * 2 + v.turrets.length
-    if (Math.random() < sa / (sa + sb)) {
-      const prev = v.owner
-      this.flipOwner(v, this.planetOf(v), by)
-      this.colonyRoster.delete(v.planetId)
-      this.finLog?.push({ kind: 'flip', uid: v.universe, a: by, b: prev, planet: v.planetName, color: this.planetColorOf(v.universe, v.planetName) })
-      this.botNotice(v.universe, `${factionName(by)}, ${factionName(prev)} elindeki ${v.planetName} karakolunu ele geçirdi.`, true, by, prev)
-    } else v.hull = Math.max(1, v.hull - v.hullMax * 0.3)
+  private gwInvaders(by: OriginId) {
+    return this.units.filter((u) => u.alive && u.invader && u.faction === by && !u.brawl && !u.chaser && !u.fallen)
+  }
+  /** Görünür çıkarma yarıda kaldı (uzaklaştın): kalan askerlerle aynı kuralla soyut sürer. */
+  private groundWarAbstract(w: NonNullable<Game['groundWar']>) {
+    const inv = this.gwInvaders(w.by)
+    const left = (w.landed ? inv.length : w.n) + w.reserve
+    const s = this.sortieById(w.sid)
+    for (const u of inv) {
+      u.alive = false
+      this.flash.forget(u.root)
+      this.mapRoot.remove(u.root)
+      this.disposeMats(u.root)
+    }
+    this.endGroundWar()
+    if (!s) return
+    s.land = undefined
+    s.troops = left
+    if (left <= 0) return this.dropSortie(s)
+    this.startBrawl('raid', s, false)
   }
   private updateGroundWar(dt: number) {
     const w = this.groundWar
     if (!w) return
     const planet = this.planets.find((p) => p.def.id === w.planetId) ?? null
     const c = this.colonies[w.planetId]
-    if (!planet || !c || c.owner === w.by || this.mine(c)) return this.endGroundWar()
-    w.t += dt
-    if (planet !== this.focusPlanet || w.t > 150) {
+    if (!planet || !c || c.owner === w.by || this.mine(c)) {
+      const s = this.sortieById(w.sid)
+      const left = this.gwInvaders(w.by).length + w.reserve
       this.endGroundWar()
-      if (c.owner !== w.by) this.resolveRaidAbstract(c, w.by)
+      if (s && c && c.owner === w.by) {
+        s.land = undefined
+        s.troops = left
+        this.joinGarrison(s, c)
+      } else if (s) this.dropSortie(s)
       return
     }
+    w.t += dt
+    if (planet !== this.focusPlanet || w.t > 240) return this.groundWarAbstract(w)
     const onFoot = this.layer === 'foot' && this.footPlanet === planet
     const active = onFoot || this.shipGround === planet.def.id
     if (!active) return
@@ -14691,8 +15074,19 @@ class Game {
       const root = this.raceShipVisual(w.by).root
       root.scale.setScalar(1.8)
       this.mapRoot.add(root)
-      const d = this.offsetDir(core, Math.random() * Math.PI * 2, 24 + Math.random() * 8, R, new Vector3())
+      const d = w.at ? this.worldDir(w.at, planet, new Vector3()) : this.offsetDir(core, Math.random() * Math.PI * 2, 24 + Math.random() * 8, R, new Vector3())
       w.drop = { root, t: 0, ldir: this.toLocal(d, planet, new Vector3()) }
+    }
+    const spawnAt = (d: Vector3, k: number, total: number) => {
+      const kind: InvaderKind = k % 4 === 3 ? 'brute' : k % 3 === 2 ? 'spitter' : 'runner'
+      const at = this.offsetDir(d, (k / Math.max(1, total)) * Math.PI * 2, 2 + Math.random() * 2, R, new Vector3())
+      const u = this.makeUnit(kind, w.by, true, c, planet, at)
+      const m = this.tierMul(w.by)
+      u.hullMax = Math.round(u.hullMax * m)
+      u.hull = u.hullMax
+      if (!onFoot) this.unitLdir.set(u, this.toLocal(at, planet, new Vector3()))
+      this.surfacePos(at, planet, 1.2, vO2)
+      this.sparks.burst(vO2, u.spec.color, 6, 6, 1, at)
     }
     if (w.drop) {
       const dp = w.drop
@@ -14707,39 +15101,42 @@ class Game {
       dp.root.lookAt(vO4.copy(dp.root.position).add(vO6))
       if (dp.t >= 3 && !w.landed) {
         w.landed = true
-        const n = 4 + Math.min(4, Math.floor(this.tierMul(w.by) * 2))
-        for (let i = 0; i < n; i++) {
-          const kind: InvaderKind = i % 4 === 3 ? 'brute' : i % 3 === 2 ? 'spitter' : 'runner'
-          const at = this.offsetDir(d, (i / n) * Math.PI * 2, 2 + Math.random() * 2, R, new Vector3())
-          const u = this.makeUnit(kind, w.by, true, c, planet, at)
-          const m = this.tierMul(w.by)
-          u.hullMax = Math.round(u.hullMax * m)
-          u.hull = u.hullMax
-          if (!onFoot) this.unitLdir.set(u, this.toLocal(at, planet, new Vector3()))
-          this.surfacePos(at, planet, 1.2, vO2)
-          this.sparks.burst(vO2, u.spec.color, 6, 6, 1, at)
-        }
+        // Gemideki asker sayısı kadar iner (aynı anda en çok 16; düştükçe gemiden yenisi çıkar).
+        const first = Math.min(w.n, 16)
+        w.reserve = w.n - first
+        for (let i = 0; i < first; i++) spawnAt(d, i, first)
         this.audio.warning()
       }
     }
     if (!w.landed) return
-    const inv = this.units.filter((u) => u.alive && u.invader && u.faction === w.by)
+    const inv = this.gwInvaders(w.by)
+    if (w.reserve > 0 && inv.length < 16 && w.drop) {
+      w.reserve--
+      spawnAt(this.worldDir(w.drop.ldir, planet, new Vector3()), inv.length, 16)
+    }
     const def = this.units.filter((u) => u.alive && !u.invader && u.colonyId === c.planetId && u.kind !== 'worker')
-    if (!inv.length) {
+    if (!inv.length && w.reserve <= 0) {
       this.feed('⛨', `${factionName(c.owner)}, ${factionName(w.by)} çıkarmasını püskürttü (${c.planetName})`, 'info')
       c.hull = Math.max(1, c.hull - c.hullMax * 0.1)
+      const s = this.sortieById(w.sid)
       this.endGroundWar()
+      if (s) this.dropSortie(s)
       return
     }
     if (!def.length || c.hull <= 0) {
       const prev = c.owner
-      const left = inv.length
+      const left = inv.length + w.reserve
+      const s = this.sortieById(w.sid)
       this.endGroundWar()
       this.flipOwner(c, planet, w.by)
-      c.pop = Math.max(2, left)
+      c.pop = Math.max(1, left)
+      if (s) {
+        c.ships = s.ships
+        this.dropSortie(s)
+      }
       this.colonyRoster.delete(c.planetId)
       this.finLog?.push({ kind: 'flip', uid: c.universe, a: w.by, b: prev, planet: c.planetName, color: this.planetColorOf(c.universe, c.planetName) })
-      this.feed('⚑', `${factionName(w.by)}, ${factionName(prev)} elindeki ${c.planetName} üssünü ele geçirdi`, 'bad')
+      this.feed('⚑', `${factionName(w.by)}, ${factionName(prev)} elindeki ${c.planetName} üssünü ele geçirdi (${left} asker kaldı)`, 'bad')
       this.toast(`${c.planetName}: ${factionName(w.by)} üssü ele geçirdi!`)
       // Yeni sahibin askerleri: gemideysen gelecek karede, yerdeysen hemen çıkar.
       if (onFoot) this.onLandColony(planet)
@@ -14940,12 +15337,12 @@ class Game {
     c.countdown = Math.max(c.countdown, 12)
     c.besieged = false
     if (this.raid && this.raid.planetId === c.planetId && this.mine(c)) {
-      // Baskına yetiştin: saldırganlar hemen iner.
+      // Baskına yetiştin: gemileri yolda; varınca askerleri dalga olarak iner.
       const by = this.raid.by
+      const s = this.sortieById(this.raid.sid)
       this.raid = null
-      c.countdown = 3
-      c.attacker = by
-      this.toast(`Yetiştin! ${factionName(by)} saldırısı başlıyor; savun.`)
+      if (s) this.toast(`Yetiştin! ${factionName(by)} gemileri yolda (${s.troops} asker, ~${this.sortieEta(s)} sn). Taretlerini hazırla.`)
+      else this.toast(`Yetiştin! ${factionName(by)} saldırısı başlıyor; savun.`)
     }
     if (!this.mine(c)) {
       // Düşman üssü tüm birlikleriyle hazır bekler (gemideyken gördüklerin aynı yerlerinde).
@@ -15029,7 +15426,7 @@ class Game {
     must<HTMLElement>('silent-flag').classList.toggle('hidden', !(this.silent && this.layer === 'ship'))
     const raidEl = must<HTMLElement>('raid-flag')
     raidEl.classList.toggle('hidden', !this.raid)
-    if (this.raid) this.domSet('raid-flag', `⚠ ${this.colonies[this.raid.planetId]?.planetName ?? ''} saldırı altında · ${Math.ceil(this.raid.t)} sn`)
+    if (this.raid) this.domSet('raid-flag', `⚠ ${this.colonies[this.raid.planetId]?.planetName ?? ''} ${this.raid.t > 0 ? `· düşman ${Math.ceil(this.raid.t)} sn uzakta` : '· çatışma sürüyor'}`)
     const crew = this.squadSize()
     this.domSet('squad-flag', `Ekip ${crew}`)
     must<HTMLElement>('squad-flag').classList.toggle('hidden', crew === 0)
@@ -15181,7 +15578,7 @@ class Game {
     this.homePatrols++
   }
 
-  nativesLeftOf(planet: Planet) {
+  nativesLeftOf(planet: { def: PlanetDef }) {
     const id = planet.def.id
     if (this.cleared.has(id)) return 0
     const n = this.nativesLeft.get(id)
@@ -15578,7 +15975,7 @@ class Game {
      Her ırk kolonilerinden kaynak biriktirir (nüfus ve seviyeyle artar; işçiler taşıdıkça üs deposu da dolar).
      Hamleler kaynağa bağlıdır: karakol kurmak, üs büyütmek ve başka sisteme çıkarma yapmak para ister. */
   botStock: Partial<Record<OriginId, number>> = {}
-  static readonly BOT_COST = { found: 30, grow: 22, raid: 55 }
+  static readonly BOT_COST = { found: 30, grow: 22, raid: 55, ship: 18 }
   private botIncome(f: OriginId) {
     let inc = 0
     for (const c of Object.values(this.colonies)) {
@@ -15652,22 +16049,37 @@ class Game {
   /** Son ittifak/ihanet olayları (finalde ve testte kullanılır). */
   diploLog: string[] = []
 
-  /** Bir türün hamlesi: önce kendi sistemini karakollaştırır, sonra geliştirir, sonra solucan deliğinden baskın yapar. */
+  /** Bir türün hamlesi: gemi yapar, asker yetiştirir, gerçek gemi ve askerle sefere çıkar (karakol ya da baskın).
+   *  Karakol kurmak için Garibanları yenmek, üs almak için savunmacıları ve taretleri düşürmek gerekir. */
   private botMove(f: OriginId) {
     const own = Object.values(this.colonies).filter((c) => c.owner === f)
     if (!own.length) return
+    const busy = this.sorties.filter((s) => s.by === f).length
     const home = homeSystem(f)
     const playerHome = homeSystem(this.originId)
     const early = this.properTime < HOME_GRACE
     const atHome = own.filter((c) => c.universe === home)
-    const free = this.freeDefs(home, true)
+    const targeted = (id: string) => this.sorties.some((s) => s.target === id && s.by === f)
+    const free = this.freeDefs(home, true).filter((d) => !targeted(d.id))
     const roll = Math.random()
-    if (atHome.length < 3 && free.length && roll < 0.6 && this.botPay(f, Game.BOT_COST.found)) {
-      this.botFound(free[Math.floor(Math.random() * free.length)], home, f, 1)
-      return
+    const src = (list: Colony[]) => list.filter((c) => c.pop >= 5 && this.shipsOf(c) >= 1 && !this.standingOn(c.planetId)).sort((a, b) => b.pop - a.pop)[0]
+    const train = () => {
+      const c = own[Math.floor(Math.random() * own.length)]
+      if (c.pop < this.capOf(c)) c.pop = Math.min(this.capOf(c), c.pop + 2)
     }
+    // 1) Kendi sisteminde karakol: gemiyle gidip gezegenin Garibanlarını yenmeleri gerekir.
+    if (atHome.length + busy < 3 && free.length && roll < 0.6 && busy < 3) {
+      const c = src(atHome)
+      if (c && this.botPay(f, Game.BOT_COST.found)) {
+        const d = free[Math.floor(Math.random() * free.length)]
+        const troops = Math.min(Math.floor(c.pop) - 2, 8 + c.level * 3)
+        this.launchSortie(c, 'found', d.id, home, troops, Math.ceil(troops / 3))
+        return
+      }
+    }
+    // 2) Üs büyütme.
     const grow = own.filter((c) => c.level < 4 && !this.standingOn(c.planetId)).sort((a, b) => a.level - b.level)
-    if (grow.length && roll < 0.8 && this.botPay(f, Game.BOT_COST.grow * grow[0].level)) {
+    if (grow.length && roll < 0.75 && this.botPay(f, Game.BOT_COST.grow * grow[0].level)) {
       const c = grow[0]
       c.level++
       c.hullMax = coreHullMax(c.level)
@@ -15677,45 +16089,1043 @@ class Game {
       this.botNotice(c.universe, `${factionName(f)} ${c.planetName} karakolunu büyüttü (sv ${c.level}).`, false, f)
       return
     }
-    // Karanlık orman başlamadan türler yalnız kendi sistemlerinde büyür (kolonileşir, gelişir, asker basar).
-    if (!this.darkForestOn && !this.tutorialAt('gate')) {
-      const c = own[Math.floor(Math.random() * own.length)]
-      c.pop = Math.min(this.capOf(c), c.pop + 2)
+    // 3) Tersane: hangarı dolmayan üs gemi yapar.
+    const yard = own.filter((c) => this.shipsOf(c) < c.level + 2 && !this.standingOn(c.planetId)).sort((a, b) => this.shipsOf(a) - this.shipsOf(b))
+    if (yard.length && roll < 0.88 && this.botPay(f, Game.BOT_COST.ship)) {
+      yard[0].ships = this.shipsOf(yard[0]) + 1
       return
     }
+    // Karanlık orman başlamadan türler yalnız kendi sistemlerinde büyür (kolonileşir, gelişir, asker basar).
+    if (!this.darkForestOn && !this.tutorialAt('gate')) return train()
+    if (busy >= 3) return train()
+    // 4) Başka sisteme sefer: komşu sisteme (solucan deliğinden) ya da bulunduğu sistemdeki bir hedefe.
     const from = [...new Set(own.map((c) => c.universe))]
-    const targets = new Set<UniId>()
+    const targets = new Set<UniId>(from)
     for (const u of from) for (const h of UNIVERSES[u].holes) if (h.kind === 'worm' && h.to) targets.add(h.to)
     const list = [...targets].filter((u) => !(u === playerHome && early))
-    if (!list.length) return
+    if (!list.length) return train()
     const uid = list[Math.floor(Math.random() * list.length)]
-    // Başka sisteme geçmek (karakol ya da çıkarma) birikmiş kaynak ister.
-    if (!this.botPay(f, Game.BOT_COST.raid)) {
-      const c = own[Math.floor(Math.random() * own.length)]
-      c.pop = Math.min(this.capOf(c), c.pop + 1)
+    // Kaynak: hedef sistemde ya da ona kapısı olan sistemde en kalabalık üs.
+    const near = own.filter((c) => c.universe === uid || UNIVERSES[c.universe].holes.some((h) => h.kind === 'worm' && h.to === uid))
+    const base = src(near)
+    if (!base) return train()
+    const open = this.freeDefs(uid, uid !== playerHome).filter((d) => !targeted(d.id))
+    const victims = Object.values(this.colonies)
+      .filter((c) => c.universe === uid && c.owner !== f && !this.mine(c) && !this.standingOn(c.planetId) && !this.pacted(f, c.owner) && !targeted(c.planetId))
+      .sort((a, b) => this.defenseOf(a) - this.defenseOf(b))
+    if (open.length && (!victims.length || Math.random() < 0.45)) {
+      if (!this.botPay(f, Game.BOT_COST.found)) return train()
+      const d = open[Math.floor(Math.random() * open.length)]
+      const troops = Math.min(Math.floor(base.pop) - 2, 9 + base.level * 3)
+      this.launchSortie(base, 'found', d.id, uid, troops, Math.ceil(troops / 3))
       return
     }
-    const open = this.freeDefs(uid, uid !== playerHome)
-    const victims = Object.values(this.colonies).filter((c) => c.universe === uid && c.owner !== f && !this.mine(c) && !this.standingOn(c.planetId) && !this.pacted(f, c.owner))
-    if (open.length && (!victims.length || Math.random() < 0.5)) {
-      this.botFound(open[Math.floor(Math.random() * open.length)], uid, f, 1)
-      return
-    }
-    if (!victims.length) return
-    const v = victims[Math.floor(Math.random() * victims.length)]
-    const best = own.reduce((m, c) => Math.max(m, c.level * 2 + c.turrets.length), 0)
-    const sa = best + 1
-    const sb = v.level * 2 + v.turrets.length
+    if (!victims.length) return train()
+    // En zayıf hedef seçilir; askeri yetmiyorsa saldırmaz, asker toplar.
+    const v = victims[0]
+    const troops = Math.floor(base.pop * 0.75)
+    if (troops * this.tierMul(f) < this.defenseOf(v) * 0.7) return train()
+    if (!this.botPay(f, Game.BOT_COST.raid)) return train()
     this.warDeclared(f, v.owner, `${UNIVERSES[uid].name} · ${v.planetName}`)
-    this.visibleRaid(uid, f, v.owner, v.planetName)
-    // Bulunduğun gezegendeki bir üsse saldırı: çıkarmayı gözünle görürsün (sonuç çatışmayla belirlenir).
-    if (this.startGroundWar(v, f)) return
-    if (Math.random() < sa / (sa + sb)) {
-      const prev = v.owner
-      this.flipOwner(v, this.planetOf(v), f)
-      this.finLog?.push({ kind: 'flip', uid, a: f, b: prev, planet: v.planetName, color: this.planetColorOf(uid, v.planetName) })
-      this.botNotice(uid, `${factionName(f)}, ${factionName(prev)} elindeki ${v.planetName} karakolunu ele geçirdi.`, true, f, prev)
-    } else v.hull = Math.max(1, v.hull - v.hullMax * 0.3)
+    this.launchSortie(base, 'raid', v.planetId, uid, troops, this.shipsOf(base))
+  }
+
+  /* ---------- Gerçek savaş: seferler, uzay çatışması, kovalamaca ve kara çatışmaları ----------
+     Her ırkın üslerinde gerçek asker (nüfus) ve gemi (hangar) vardır. Sefer, kaynak üsten asker ve gemi alır;
+     gemiler gerçekten yol alır (gerekirse solucan deliğinden geçer) ve hedefe varınca iner. Sen o sistemdeysen
+     filoyu uçarken görürsün; uzaktaysan aynı sayılar aynı kuralla arka planda işler. Kurallar tek:
+     – Kara çatışması: iki taraf her saniye güçleri oranında kayıp verir (asker sayısı × ırk gücü).
+       Karakol için gezegenin Garibanları (ve Ağası), baskın için savunmacılar, taretler ve çekirdek düşmelidir.
+     – Uzay çatışması: iki düşman filo karşılaşınca ateşleşir; batan gemiyle içindeki mürettebat da ölür.
+       Gemilerinin yarısını kaybeden ve geride kalan filo en yakın gezegene kaçıp iner; kazanan peşinden gelir,
+       gemilerinin yarısı (yukarı yuvarlanır) inip askerlerini indirir, kalanı havadan tarar.
+     – Çatışmadan sağ çıkanlar gemilerine biner: sefer sürer ya da eve döner. Kimse yoktan var olmaz, kimse yok olmaz. */
+  static readonly SORTIE_SPEED = 34
+  static readonly WAR_RATE = 0.08
+  static readonly VIEW_CAP = 14
+  sorties: Sortie[] = []
+  brawls: Brawl[] = []
+  warSeq = 0
+  private warT = 0
+  private static DEFS = new Map<string, { def: PlanetDef; uid: UniId }>()
+  private defInfo(id: string) {
+    if (!Game.DEFS.size) for (const u of Object.values(UNIVERSES)) for (const d of u.planets) Game.DEFS.set(d.id, { def: d, uid: u.id })
+    return Game.DEFS.get(id) ?? null
+  }
+  shipsOf(c: Colony) {
+    return c.ships ?? Math.max(1, c.level + 1)
+  }
+  /** Üssün savunma gücü: askerler (seviyeyle sertleşir) + taretler, ırk gücüyle. */
+  defenseOf(c: Colony) {
+    const tur = c.turrets.filter((t) => t.alive).length
+    const tier = this.mine(c) ? 1 : this.tierMul(c.owner)
+    return (Math.floor(c.pop) * (1 + 0.15 * (c.level - 1)) + tur * 2.2) * tier * (c.posture === 'savunma' ? 1.25 : 1)
+  }
+  private planetPt(uid: UniId, id: string, out: Vector3) {
+    if (uid === this.universeId) {
+      const p = this.planets.find((q) => q.def.id === id)
+      if (p) return out.copy(p.pos)
+    }
+    const d = this.defInfo(id)?.def
+    return d ? out.set(d.x, d.y, d.z) : out.set(0, 0, 0)
+  }
+  private wormPt(uid: UniId, to: UniId, out: Vector3) {
+    if (uid === this.universeId) {
+      const h = this.holes.find((x) => x.kind === 'worm' && x.to === to)
+      if (h) return out.copy(h.pos)
+    }
+    const h = UNIVERSES[uid].holes.find((x) => x.kind === 'worm' && x.to === to)
+    return h ? out.set(h.x, h.y, h.z) : out.set(0, 0, 0)
+  }
+  private sortieById(id: number | null | undefined) {
+    return id == null ? undefined : this.sorties.find((s) => s.id === id)
+  }
+
+  /** Sefer başlat: kaynak üsten asker ve gemi düşer. */
+  launchSortie(c: Colony, kind: Sortie['kind'], target: string, targetUid: UniId, troops: number, ships: number) {
+    troops = Math.floor(Math.min(troops, c.pop))
+    ships = Math.max(1, Math.min(ships, this.shipsOf(c), Math.max(1, troops)))
+    if (troops < 1 || this.shipsOf(c) < 1) return null
+    c.pop -= troops
+    c.ships = this.shipsOf(c) - ships
+    const def = this.defInfo(c.planetId)?.def
+    const pos = this.planetPt(c.universe, c.planetId, new Vector3())
+    pos.y += (def?.radius ?? 40) + 40
+    const s: Sortie = { id: ++this.warSeq, by: c.owner, kind, from: c.planetId, target, targetUid, uid: c.universe, pos, ships, troops, start: ships }
+    this.sorties.push(s)
+    if (this.finLog) {
+      // Final montajı: dünya hızla ileri sarılır, sefer anında sonuçlanır (aynı kural).
+      s.uid = targetUid
+      this.sortieArrive(s, true)
+      return s
+    }
+    const tname = this.defInfo(target)?.def.name ?? target
+    if ((c.universe === this.universeId || targetUid === this.universeId) && this.knownRace(c.owner)) {
+      this.feed('🚀', `${factionName(c.owner)}: ${c.planetName}'dan ${ships} gemi, ${troops} asker → ${tname} (${kind === 'raid' ? 'baskın' : kind === 'found' ? 'karakol' : 'dönüş'})`, 'info')
+    }
+    return s
+  }
+  private dropSortie(s: Sortie) {
+    const i = this.sorties.indexOf(s)
+    if (i >= 0) this.sorties.splice(i, 1)
+    const f = s.fleetId ? this.fleets.find((x) => x.id === s.fleetId && x.sortie === s.id) : undefined
+    if (f) {
+      f.sortie = undefined
+      this.removeFleet(f)
+    }
+    // Peşine düşenler: hedef kalmadı, kendi işlerine döner.
+    for (const o of this.sorties) if (o.chase === s.id) o.chase = undefined
+  }
+  /** Filo artık başka bir işte (seninle çatışıyor, peşinden iniyor): sefer kaydı kalkar, gemiler o işi görür. */
+  private releaseSortie(f: Fleet) {
+    const s = this.sortieById(f.sortie)
+    f.sortie = undefined
+    if (!s) return
+    f.homeCol = s.from
+    f.crew = s.troops
+    f.funded = true
+    const i = this.sorties.indexOf(s)
+    if (i >= 0) this.sorties.splice(i, 1)
+    for (const o of this.sorties) if (o.chase === s.id) o.chase = undefined
+  }
+  /** Sıradan bir ırk filosunu sefere çevirir (kaçarken, kovalarken ya da sistemden ayrılırken). */
+  private ensureSortie(f: Fleet): Sortie | null {
+    const have = this.sortieById(f.sortie)
+    if (have) return have
+    const fac = f.faction
+    if (!fac || fac === this.originId || f.gariban || f.small || f.scout || f.drone || f.bomber) return null
+    const home = (f.homeCol && this.colonies[f.homeCol]?.owner === fac ? this.colonies[f.homeCol] : null) ?? this.nearestOwn(fac, this.universeId)
+    const s: Sortie = {
+      id: ++this.warSeq,
+      by: fac,
+      kind: home ? 'back' : 'found',
+      from: f.homeCol ?? home?.planetId ?? '',
+      target: home?.planetId ?? '',
+      targetUid: home?.universe ?? this.universeId,
+      uid: this.universeId,
+      pos: f.pos.clone(),
+      ships: f.count,
+      troops: Math.round(f.crew ?? f.count * this.shipCrew()),
+      start: f.duelStart ?? f.count,
+      fleetId: f.id,
+    }
+    if (!home) {
+      const open = this.freeDefs(this.universeId, false)
+      if (!open.length) return null
+      s.target = open[0].id
+    }
+    f.sortie = s.id
+    f.funded = true
+    this.sorties.push(s)
+    return s
+  }
+  private nearestOwn(fac: OriginId, uid: UniId) {
+    const own = Object.values(this.colonies).filter((c) => c.owner === fac)
+    return own.find((c) => c.universe === uid) ?? own[0] ?? null
+  }
+  /** Sefer filosunun görünen hâli (bulunduğun sistemde). */
+  private sortieFleet(s: Sortie) {
+    const f = this.spawnFleet(s.ships, 0.9 + (this.tierMul(s.by) - 1) * 1.5, s.pos.clone(), 'patrol')
+    f.faction = s.by
+    f.sortie = s.id
+    f.crew = s.troops
+    f.funded = true
+    f.homeCol = s.from
+    f.duelStart = s.start
+    if (friendly(this.rel[s.by])) f.state = 'patrol'
+    s.fleetId = f.id
+    return f
+  }
+
+  useSkillPub(planet: Planet) {
+    this.useSkill(planet)
+  }
+  warSnapshotPub() {
+    return this.warSnapshot()
+  }
+  warRestorePub(w: unknown) {
+    this.warRestore(w)
+  }
+  defInfoPub(id: string) {
+    return this.defInfo(id)
+  }
+  updateWar(dt: number, worldDt: number) {
+    if (this.fall || this.finLog || this.mode === 'intro' || this.mode === 'title' || this.mode === 'select') return
+    for (const s of [...this.sorties]) if (this.sorties.includes(s)) this.sortieTick(s, dt, worldDt)
+    this.warT -= dt
+    if (this.warT <= 0) {
+      this.warT = 1
+      this.clashTick(1)
+    }
+    for (const b of [...this.brawls]) if (this.brawls.includes(b)) this.brawlTick(b, dt)
+    if (this.raid?.sid) {
+      const s = this.sortieById(this.raid.sid)
+      if (s && !s.land) this.raid.t = this.sortieEta(s)
+    }
+  }
+
+  /** Kalan yol süresi (sn): delik sayısı ve uzaklıkla kabaca. */
+  sortieEta(s: Sortie) {
+    const g = this.sortieGoal(s, vO7)
+    if (!g) return 0
+    let d = s.pos.distanceTo(g.pt)
+    if (g.hop) {
+      let at: UniId = g.hop
+      let n = 0
+      while (at !== s.targetUid && n < 6) {
+        const nx = this.nextGate(at, s.targetUid)
+        if (!nx) break
+        at = nx
+        n++
+        d += 700
+      }
+      d += 500
+    }
+    return Math.max(1, Math.round(d / Game.SORTIE_SPEED))
+  }
+
+  private sortieGoal(s: Sortie, out: Vector3): { pt: Vector3; r: number; hop?: UniId } | null {
+    let id = s.target
+    let tUid = s.targetUid
+    if (s.chase != null) {
+      const t = this.sortieById(s.chase)
+      if (!t || t.uid !== s.uid) s.chase = undefined
+      else {
+        if (t.land == null && !t.flee) {
+          // Kaçmıyor ve inmedi: kovalama bitti.
+          s.chase = undefined
+        } else {
+          id = t.flee ?? t.target
+          tUid = t.uid
+        }
+      }
+    }
+    if (s.chase == null && s.flee) {
+      id = s.flee
+      tUid = s.uid
+    }
+    if (!id) return null
+    if (s.uid !== tUid) {
+      const next = this.nextGate(s.uid, tUid)
+      if (!next) return null
+      this.wormPt(s.uid, next, out)
+      return { pt: out, r: 14, hop: next }
+    }
+    this.planetPt(s.uid, id, out)
+    const R = this.defInfo(id)?.def.radius ?? 40
+    return { pt: out, r: R + 46 }
+  }
+
+  private sortieTick(s: Sortie, dt: number, worldDt: number) {
+    if (s.land != null) return
+    if (s.ships <= 0 || s.troops < 0) return this.dropSortie(s)
+    if (s.hold) {
+      s.hold -= dt
+      if (s.hold > 0) return
+      s.hold = 0
+    }
+    let fleet = s.fleetId ? this.fleets.find((f) => f.id === s.fleetId && f.sortie === s.id) : undefined
+    const here = s.uid === this.universeId
+    if (!fleet) s.fleetId = undefined
+    if (here && !fleet && this.mode === 'map') fleet = this.sortieFleet(s)
+    const goal = this.sortieGoal(s, vO7)
+    if (!goal) {
+      // Yol yok (kapı kapalı / hedef kayboldu): en yakın kendi üssüne döner.
+      const home = this.nearestOwn(s.by, s.uid)
+      if (home && (s.kind !== 'back' || s.target !== home.planetId)) {
+        s.kind = 'back'
+        s.target = home.planetId
+        s.targetUid = home.universe
+        s.flee = undefined
+        return
+      }
+      return this.dropSortie(s)
+    }
+    if (fleet) {
+      s.pos.copy(fleet.pos)
+      s.ships = fleet.count
+      s.troops = Math.max(0, Math.round(fleet.crew ?? s.troops))
+      if (fleet.state === 'patrol' && !fleet.duelNow) {
+        this.seekFleet(fleet, goal.pt, worldDt, s.flee ? 34 : 22)
+        s.pos.copy(fleet.pos)
+      }
+    } else {
+      vO8.subVectors(goal.pt, s.pos)
+      const d = vO8.length()
+      const step = Game.SORTIE_SPEED * (here ? worldDt : dt) * (s.flee ? 1.4 : 1)
+      if (d > 1e-3) s.pos.addScaledVector(vO8, Math.min(1, step / d))
+    }
+    if (s.pos.distanceTo(goal.pt) > goal.r) return
+    if (goal.hop) return this.sortieHop(s, goal.hop, fleet)
+    if (s.chase != null) {
+      const t = this.sortieById(s.chase)
+      const b = t?.land != null ? this.brawls.find((x) => x.id === t.land) : undefined
+      if (b && b.kind === 'chase' && !b.b) return this.joinChase(s, b)
+      s.hold = 1
+      return
+    }
+    if (s.flee) return this.fleeLand(s)
+    this.sortieArrive(s, false)
+  }
+
+  private sortieHop(s: Sortie, to: UniId, fleet: Fleet | undefined) {
+    const prev = s.uid
+    if (fleet) {
+      this.fx.flash(fleet.pos, WAR[s.by].color, 8, 0.4)
+      fleet.sortie = undefined
+      this.removeFleet(fleet)
+      s.fleetId = undefined
+      if (this.knownRace(s.by)) this.feed('⇢', `${factionName(s.by)} filosu (${s.ships} gemi) eşikten ${UNIVERSES[to].name} yönüne geçti`, 'info')
+    }
+    s.uid = to
+    this.wormPt(to, prev, s.pos)
+    s.pos.add(vO8.set(Math.random() - 0.5, 0.3, Math.random() - 0.5).normalize().multiplyScalar(40))
+    if (to === this.universeId && this.knownRace(s.by)) {
+      this.feed('⇠', `${factionName(s.by)} filosu (${s.ships} gemi, ${s.troops} asker) sistemine girdi → ${this.defInfo(s.target)?.def.name ?? ''}`, this.hostileToPlayer(s.by) ? 'bad' : 'info')
+    }
+  }
+
+  /** Hedefe vardı: kendi üssüne katılır, boş gezegende Garibanlarla, dolu gezegende üsle savaşır. */
+  private sortieArrive(s: Sortie, instant: boolean) {
+    const c = this.colonies[s.target]
+    const info = this.defInfo(s.target)
+    if (!info) return this.dropSortie(s)
+    if (!instant && this.brawls.some((b) => b.planetId === s.target)) {
+      s.hold = 3
+      return
+    }
+    if (!instant && this.groundWar?.planetId === s.target) {
+      s.hold = 3
+      return
+    }
+    if (c && c.owner === s.by) return this.joinGarrison(s, c)
+    if (s.kind === 'back') {
+      const home = this.nearestOwn(s.by, s.uid)
+      if (home) {
+        s.target = home.planetId
+        s.targetUid = home.universe
+        return
+      }
+      if (c) return this.dropSortie(s)
+      s.kind = 'found'
+    }
+    if (c) {
+      if (!this.mine(c) && this.pacted(s.by, c.owner)) {
+        const home = this.nearestOwn(s.by, s.uid)
+        if (!home) return this.dropSortie(s)
+        s.kind = 'back'
+        s.target = home.planetId
+        s.targetUid = home.universe
+        return
+      }
+      if (this.mine(c) && friendly(this.rel[s.by])) {
+        const home = this.nearestOwn(s.by, s.uid)
+        if (!home) return this.dropSortie(s)
+        s.kind = 'back'
+        s.target = home.planetId
+        s.targetUid = home.universe
+        return
+      }
+      return this.startRaid(s, c, instant)
+    }
+    const n = this.nativesLeftOf(info)
+    if (n <= 0 || this.cleared.has(info.def.id)) return this.foundFrom(s, s.troops)
+    // Kendi soyunun köyü (ör. Tombişlerin kuzen köyü): savaşmadan katılırlar.
+    if (nativeLook(info.def).id === originLook(s.by).id) {
+      if (s.uid === this.universeId && this.knownRace(s.by)) this.feed('🤝', `${factionName(s.by)} ${info.def.name}'daki soydaşlarıyla birleşti (${n} kişi katıldı)`, 'info')
+      return this.foundFrom(s, s.troops + n)
+    }
+    this.startBrawl('natives', s, instant)
+  }
+
+  private joinGarrison(s: Sortie, c: Colony) {
+    c.pop += s.troops
+    c.ships = this.shipsOf(c) + s.ships
+    // Bu üsse kaçan filonun peşindekiler artık üsse baskın yapar.
+    for (const o of this.sorties) {
+      if (o.chase !== s.id) continue
+      o.chase = undefined
+      o.kind = 'raid'
+      o.target = c.planetId
+      o.targetUid = c.universe
+    }
+    if (s.kind !== 'back' && c.universe === this.universeId && this.knownRace(s.by)) this.feed('⛨', `${factionName(s.by)} ${c.planetName} üssüne ${s.troops} asker kattı`, 'info')
+    this.dropSortie(s)
+  }
+
+  private foundFrom(s: Sortie, troops: number) {
+    const info = this.defInfo(s.target)
+    if (!info) return this.dropSortie(s)
+    if (this.colonies[s.target]) {
+      const c = this.colonies[s.target]
+      if (c.owner === s.by) {
+        s.troops = troops
+        return this.joinGarrison(s, c)
+      }
+      return this.dropSortie(s)
+    }
+    this.cleared.add(info.def.id)
+    this.nativesLeft.set(info.def.id, 0)
+    this.dropPop(info.def.id)
+    const c = this.botFound(info.def, info.uid, s.by, 1)
+    c.pop = Math.max(1, troops)
+    c.ships = s.ships
+    this.dropSortie(s)
+  }
+
+  private startRaid(s: Sortie, c: Colony, instant: boolean) {
+    if (!this.mine(c)) this.warDeclared(s.by, c.owner, `${UNIVERSES[c.universe].name} · ${c.planetName}`)
+    if (!instant && this.mine(c) && this.standingOn(c.planetId)) return this.raidVisibleWave(s, c)
+    if (!instant && !this.mine(c) && this.startGroundWar(c, s.by, s)) return
+    this.startBrawl('raid', s, instant)
+  }
+
+  /** Senin üssüne baskın ve sen oradasın: gelen askerler dalga olarak iner (sayıları gerçek). */
+  private raidVisibleWave(s: Sortie, c: Colony) {
+    c.attacker = s.by
+    c.waveN = (c.waveN ?? 0) + s.troops
+    if (c.state === 'idle') c.countdown = Math.min(c.countdown, 2)
+    if (this.raid?.planetId === c.planetId) this.raid = null
+    this.toast(`${factionName(s.by)} gemileri ${c.planetName} üstüne geldi: ${s.troops} asker iniyor!`)
+    this.audio.warning()
+    this.dropSortie(s)
+  }
+
+  private startBrawl(kind: Brawl['kind'], s: Sortie, instant: boolean) {
+    const info = this.defInfo(s.target)
+    if (!info) return this.dropSortie(s)
+    const c = this.colonies[s.target]
+    let ldir: Vector3
+    if (c && kind === 'raid') {
+      ldir = c.dir.clone().add(vO8.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.25)).normalize()
+    } else ldir = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize()
+    const b: Brawl = {
+      id: ++this.warSeq,
+      kind,
+      planetId: s.target,
+      uid: s.uid,
+      a: { fac: s.by, n: s.troops, sid: s.id, ldir, acc: 0, landed: s.ships },
+      b: null,
+      accD: 0,
+      tHit: 0,
+      t: 0,
+    }
+    if (s.flee) b.planetId = s.flee
+    s.land = b.id
+    const f = s.fleetId ? this.fleets.find((x) => x.id === s.fleetId) : undefined
+    if (f) {
+      f.sortie = undefined
+      this.removeFleet(f)
+      s.fleetId = undefined
+    }
+    this.brawls.push(b)
+    if (instant) {
+      for (let i = 0; i < 800 && this.brawls.includes(b); i++) this.brawlStep(b, 0.5)
+      if (this.brawls.includes(b)) this.brawlEnd(b, 'def')
+      return
+    }
+    const name = info.def.name
+    if (s.uid === this.universeId && this.knownRace(s.by)) {
+      if (kind === 'natives') this.feed('⚔', `${factionName(s.by)} ${name}'a indi: ${s.troops} asker Garibanlarla savaşıyor`, 'info')
+      else if (kind === 'raid' && c) this.feed('⚔', `${factionName(s.by)} ${name}'daki ${this.mine(c) ? 'üssüne' : `${factionName(c.owner)} üssüne`} ${s.troops} asker indirdi`, this.mine(c) ? 'bad' : 'info')
+    }
+  }
+
+  /** Kaçan filo gezegene indi: kendi üssüyse katılır, değilse yere iner ve peşindekileri bekler. */
+  private fleeLand(s: Sortie) {
+    const id = s.flee as string
+    const c = this.colonies[id]
+    if (c && c.owner === s.by) {
+      s.flee = undefined
+      return this.joinGarrison(s, c)
+    }
+    if (c) {
+      s.flee = undefined
+      return
+    }
+    s.goT = s.target
+    s.goU = s.targetUid
+    s.target = id
+    s.targetUid = s.uid
+    this.startBrawl('chase', s, false)
+    s.flee = undefined
+    if (s.uid === this.universeId && this.knownRace(s.by)) this.feed('⬇', `${factionName(s.by)} filosu kaçıp ${this.defInfo(id)?.def.name}'a indi (${s.troops} asker)`, 'info')
+  }
+
+  /** Kovalayan filo gezegene vardı: gemilerinin yarısı (yukarı yuvarlanır) iner, kalanı havadan tarar. */
+  private joinChase(s: Sortie, b: Brawl) {
+    const landers = s.ships <= 1 ? 1 : Math.ceil(s.ships / 2)
+    const air = s.ships - landers
+    const per = s.troops / Math.max(1, s.ships)
+    const landCrew = Math.min(s.troops, Math.round(per * landers))
+    s.air = air
+    s.airCrew = s.troops - landCrew
+    const ldir = b.a.ldir.clone().add(vO8.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.18)).normalize()
+    b.b = { fac: s.by, n: landCrew, sid: s.id, ldir, acc: 0, landed: landers }
+    s.land = b.id
+    s.chase = undefined
+    const f = s.fleetId ? this.fleets.find((x) => x.id === s.fleetId) : undefined
+    if (f) {
+      f.sortie = undefined
+      this.removeFleet(f)
+      s.fleetId = undefined
+    }
+    if (b.view) this.dropBrawlView(b)
+    if (s.uid === this.universeId && this.knownRace(s.by)) {
+      this.feed('⬇', `${factionName(s.by)} peşinden indi: ${landers} gemi ${landCrew} asker indirdi${air ? `, ${air} gemi havadan tarıyor` : ''}`, 'info')
+    }
+  }
+
+  /** Uzaktaki sistemlerde iki düşman sefer karşılaşırsa: aynı uzay kuralı (gemi ve mürettebat kaybı, kaçış). */
+  private clashTick(dt: number) {
+    const live = this.sorties.filter((s) => s.land == null && s.uid !== this.universeId)
+    for (let i = 0; i < live.length; i++) {
+      for (let j = i + 1; j < live.length; j++) {
+        const a = live[i]
+        const b = live[j]
+        if (a.uid !== b.uid || a.by === b.by || this.pacted(a.by, b.by)) continue
+        if (a.pos.distanceTo(b.pos) > 140) continue
+        if (a.ships <= 0 || b.ships <= 0) continue
+        if ((a.flee && b.chase === a.id) || (b.flee && a.chase === b.id)) continue
+        const ka = b.ships * this.tierMul(b.by) * 0.11 * dt
+        const kb = a.ships * this.tierMul(a.by) * 0.11 * dt
+        this.loseShips(a, ka)
+        this.loseShips(b, kb)
+        for (const [x, y] of [[a, b], [b, a]] as const) {
+          if (x.ships <= 0) continue
+          if (!x.flee && x.ships < y.ships && x.ships <= Math.ceil(x.start / 2)) this.startFlee(x, y)
+        }
+      }
+    }
+  }
+  private loseShips(s: Sortie, k: number) {
+    let lost = Math.floor(k)
+    if (Math.random() < k - lost) lost++
+    lost = Math.min(lost, s.ships)
+    if (!lost) return
+    const per = s.troops / Math.max(1, s.ships)
+    s.ships -= lost
+    s.troops = Math.max(0, Math.round(s.troops - per * lost))
+    if (s.ships <= 0) this.dropSortie(s)
+  }
+  /** Kaçış: en yakın kendi üssüne ya da boş bir gezegene; kazanan peşinden gelir. */
+  private startFlee(x: Sortie, y: Sortie | null) {
+    const defs = UNIVERSES[x.uid].planets.filter((d) => d.landable !== false && !d.heat && (!this.colonies[d.id] || this.colonies[d.id].owner === x.by))
+    if (!defs.length) return
+    const pt = (d: PlanetDef) => this.planetPt(x.uid, d.id, vO8).distanceTo(x.pos) - (this.colonies[d.id] ? 400 : 0)
+    defs.sort((a, b) => pt(a) - pt(b))
+    x.flee = defs[0].id
+    if (y && y.land == null) {
+      y.chase = x.id
+      y.flee = undefined
+    }
+  }
+
+  /* ---------- Kara çatışması ---------- */
+  private brawlVisible(b: Brawl) {
+    if (b.uid !== this.universeId || this.focusPlanet?.def.id !== b.planetId) return false
+    const planet = this.focusPlanet
+    if (this.layer === 'foot') return this.footPlanet === planet
+    return this.layer === 'ship' && this.pos.distanceTo(planet.pos) - planet.def.radius < 600
+  }
+  private brawlTick(b: Brawl, dt: number) {
+    const c = this.colonies[b.planetId]
+    if (b.kind === 'raid' && c && b.uid === this.universeId) {
+      // Baskın görünür olunca gerçek çıkarmaya döner (senin üssünse dalga olarak iner).
+      const s = this.sortieById(b.a.sid)
+      if (s && this.mine(c) && this.standingOn(c.planetId)) {
+        s.troops = b.a.n
+        s.land = undefined
+        this.removeBrawl(b)
+        return this.raidVisibleWave(s, c)
+      }
+      if (s && !this.mine(c) && this.focusPlanet?.def.id === c.planetId && !this.groundWar) {
+        s.troops = b.a.n
+        s.land = undefined
+        const at = b.a.ldir.clone()
+        this.removeBrawl(b)
+        if (this.startGroundWar(c, s.by, s, at)) return
+        s.land = undefined
+        this.startBrawl('raid', s, false)
+        return
+      }
+    }
+    if (b.kind !== 'raid' && this.brawlVisible(b)) {
+      const planet = this.focusPlanet as Planet
+      this.brawlView(b, planet, dt)
+      this.brawlCheck(b)
+      return
+    }
+    if (b.view) this.dropBrawlView(b)
+    this.brawlStep(b, dt)
+  }
+  /** Soyut adım (görünmezken): aynı kayıp kuralı. */
+  private brawlStep(b: Brawl, dt: number) {
+    b.t += dt
+    const R8 = Game.WAR_RATE * dt
+    const A = b.a
+    const info = this.defInfo(b.planetId)
+    if (!info) return this.removeBrawl(b)
+    if (b.kind === 'natives') {
+      const nat = this.nativesLeftOf(info)
+      const aga = Math.min(nat, this.agaLeftOf(info.def.id))
+      A.acc += ((nat - aga) * 0.8 + aga * 3) * R8
+      b.accD += A.n * this.tierMul(A.fac) * R8
+      while (A.acc >= 1 && A.n > 0) {
+        A.acc -= 1
+        A.n--
+      }
+      while (b.accD >= 1 && this.nativesLeftOf(info) > 0) {
+        b.accD -= 1
+        this.killNativeAbstract(info.def)
+      }
+    } else if (b.kind === 'raid') {
+      const c = this.colonies[b.planetId]
+      if (!c || c.owner === A.fac) return this.brawlEnd(b, 'a')
+      const tur = c.turrets.filter((t) => t.alive)
+      A.acc += this.defenseOf(c) * R8
+      b.accD += A.n * this.tierMul(A.fac) * R8
+      while (A.acc >= 1 && A.n > 0) {
+        A.acc -= 1
+        A.n--
+      }
+      while (b.accD >= 1) {
+        b.accD -= 1
+        if (c.pop >= 1) c.pop -= 1
+        else if (tur.length) {
+          b.tHit++
+          if (b.tHit >= 2) {
+            b.tHit = 0
+            const t = tur.pop() as Turret
+            t.alive = false
+            t.hull = 0
+            if (t.root.parent) t.root.visible = false
+          }
+        } else c.hull -= c.hullMax * 0.2
+      }
+      if (c.hull <= 0 || (c.pop < 1 && !tur.length && c.hull <= 0)) return this.brawlEnd(b, 'a')
+    } else {
+      if (!b.b) {
+        if (b.t > 30) this.brawlEnd(b, 'a')
+        return
+      }
+      const B = b.b
+      const sb = this.sortieById(B.sid)
+      const air = (sb?.air ?? 0) * 1.2
+      A.acc += (B.n * this.tierMul(B.fac) + air) * R8
+      B.acc += A.n * this.tierMul(A.fac) * R8
+      while (A.acc >= 1 && A.n > 0) {
+        A.acc -= 1
+        A.n--
+      }
+      while (B.acc >= 1 && B.n > 0) {
+        B.acc -= 1
+        B.n--
+      }
+    }
+    this.brawlCheck(b)
+  }
+  /** Sonuç denetimi (görünür ya da soyut). */
+  private brawlCheck(b: Brawl) {
+    if (!this.brawls.includes(b)) return
+    const info = this.defInfo(b.planetId)
+    if (!info) return this.removeBrawl(b)
+    if (b.kind === 'natives') {
+      if (this.nativesLeftOf(info) <= 0) return this.brawlEnd(b, 'a')
+      if (b.a.n <= 0) return this.brawlEnd(b, 'def')
+    } else if (b.kind === 'raid') {
+      const c = this.colonies[b.planetId]
+      if (!c) return this.brawlEnd(b, 'a')
+      if (b.a.n <= 0) return this.brawlEnd(b, 'def')
+    } else if (b.b) {
+      if (b.a.n <= 0 && b.b.n <= 0) return this.brawlEnd(b, 'def')
+      if (b.b.n <= 0) return this.brawlEnd(b, 'a')
+      if (b.a.n <= 0) return this.brawlEnd(b, 'b')
+    }
+  }
+  private killNativeAbstract(def: PlanetDef) {
+    const left = Math.max(0, this.nativesLeftOf({ def }) - 1)
+    this.nativesLeft.set(def.id, left)
+    const aga = this.agaLeftOf(def.id)
+    const bossDies = aga > 0 && left < aga
+    if (bossDies) this.agaLeft.set(def.id, aga - 1)
+    const pop = this.pops.get(def.id)
+    if (pop) {
+      const l = pop.find((x) => x.alive && Boolean(x.boss) === bossDies) ?? pop.find((x) => x.alive)
+      if (l) {
+        l.alive = false
+        l.root.visible = false
+      }
+    }
+    if (left <= 0) this.cleared.add(def.id)
+  }
+  private removeBrawl(b: Brawl) {
+    if (b.view) this.dropBrawlView(b)
+    const i = this.brawls.indexOf(b)
+    if (i >= 0) this.brawls.splice(i, 1)
+  }
+  /** Çatışma bitti: kazanan gemilerine biner (karakol kurar, üssü alır ya da yoluna devam eder). */
+  private brawlEnd(b: Brawl, win: 'a' | 'b' | 'def') {
+    const info = this.defInfo(b.planetId)
+    const name = info?.def.name ?? ''
+    const sa = this.sortieById(b.a.sid)
+    const sb = b.b ? this.sortieById(b.b.sid) : undefined
+    const planet = b.uid === this.universeId ? this.planets.find((p) => p.def.id === b.planetId) ?? null : null
+    const lift = (side: BrawlSide) => {
+      if (!b.view || !planet) return
+      for (const r of b.view.roots) {
+        if (r.userData.side !== (side === b.a ? 0 : 1)) continue
+        this.lifts.push({ root: r, planet, ldir: (r.userData.ldir as Vector3).clone(), t: -1.2 })
+        r.userData.lifted = true
+      }
+    }
+    const told = b.uid === this.universeId || this.knownRace(b.a.fac)
+    if (b.kind === 'natives') {
+      if (win === 'a' && sa) {
+        if (told && this.knownRace(b.a.fac)) this.feed('⚑', `${factionName(b.a.fac)} ${name}'daki Garibanları yendi ve karakol kurdu (${b.a.n} asker kaldı)`, 'info')
+        this.removeBrawl(b)
+        sa.land = undefined
+        return this.foundFrom(sa, b.a.n)
+      }
+      if (told && this.knownRace(b.a.fac)) this.feed('✦', `${name}'daki Garibanlar ${factionName(b.a.fac)} çıkarmasını püskürttü`, 'info')
+      this.removeBrawl(b)
+      if (sa) this.dropSortie(sa)
+      return
+    }
+    if (b.kind === 'raid') {
+      const c = this.colonies[b.planetId]
+      this.removeBrawl(b)
+      // Senin üssün: çatışmada düşen taretler yıkılmaz, hasarlı kalır (ekibin onarır); halktan en az biri kalır.
+      if (c && this.mine(c)) {
+        for (const t of c.turrets) {
+          if (t.alive) continue
+          t.alive = true
+          t.hull = Math.round(TURRET_HULL * 0.3)
+          if (t.root.parent) t.root.visible = true
+        }
+        c.pop = Math.max(1, c.pop)
+      }
+      if (!sa) return
+      sa.land = undefined
+      if (win === 'a' && c && c.owner !== b.a.fac) {
+        const prev = c.owner
+        if (this.mine(c) && c.kind === 'main') {
+          // Ana üs düşmez: yağmalanır, saldırganlar ganimetle döner.
+          c.hull = Math.max(1, c.hullMax * 0.35)
+          this.feed('⚠', `${c.planetName}: ${factionName(b.a.fac)} ana üssünü yağmaladı`, 'bad')
+          this.toast(`⚠ ${factionName(b.a.fac)} ana üssünü yağmaladı! Taret ve asker ekle.`)
+          sa.troops = b.a.n
+          const home = this.nearestOwn(sa.by, sa.uid)
+          if (!home) return this.dropSortie(sa)
+          sa.kind = 'back'
+          sa.target = home.planetId
+          sa.targetUid = home.universe
+          return
+        }
+        this.flipOwner(c, this.planetOf(c), b.a.fac)
+        this.colonyRoster.delete(c.planetId)
+        c.pop = Math.max(1, b.a.n)
+        c.ships = sa.ships
+        this.finLog?.push({ kind: 'flip', uid: c.universe, a: b.a.fac, b: prev, planet: c.planetName, color: this.planetColorOf(c.universe, c.planetName) })
+        if (prev === this.originId) {
+          this.feed('⚠', `${c.planetName} düştü: ${factionName(b.a.fac)} aldı (${b.a.n} asker kaldı)`, 'bad')
+          this.toast(`⚠ ${c.planetName} kolonini ${factionName(b.a.fac)} ele geçirdi. Geri almak için ekibinle saldır.`)
+        } else this.botNotice(c.universe, `${factionName(b.a.fac)}, ${factionName(prev)} elindeki ${c.planetName} karakolunu ele geçirdi (${b.a.n} asker kaldı).`, true, b.a.fac, prev)
+        sa.troops = 0
+        this.dropSortie(sa)
+        return
+      }
+      if (c && this.mine(c)) {
+        this.feed('🛡', `${c.planetName} saldırıyı püskürttü: ${factionName(b.a.fac)} askerlerinin hepsi düştü`, 'good')
+        this.toast(`${c.planetName}: taretlerin ve halkın ${factionName(b.a.fac)} baskınını püskürttü.`)
+      } else if (c) this.botNotice(c.universe, `${factionName(c.owner)}, ${factionName(b.a.fac)} baskınını ${c.planetName}'da püskürttü.`, true, c.owner, b.a.fac)
+      this.dropSortie(sa)
+      return
+    }
+    // Kovalamaca: kazanan biner ve yoluna devam eder; kaybedenin askerleri ölmüştür, gemileri boş kalır.
+    const W = win === 'a' ? b.a : win === 'b' ? b.b : null
+    const sw = win === 'a' ? sa : win === 'b' ? sb : undefined
+    const sl = win === 'a' ? sb : win === 'b' ? sa : undefined
+    if (W && sw) {
+      lift(W)
+      sw.troops = W.n + (sw.airCrew ?? 0)
+      sw.air = 0
+      sw.airCrew = 0
+      sw.land = undefined
+      sw.flee = undefined
+      sw.chase = undefined
+      if (planet) this.planetPt(b.uid, b.planetId, sw.pos).addScaledVector(vO8.copy(this.worldDir(W.ldir, planet, vO8)), (info?.def.radius ?? 40) + 50)
+      else {
+        this.planetPt(b.uid, b.planetId, sw.pos)
+        sw.pos.y += (info?.def.radius ?? 40) + 50
+      }
+      sw.hold = 1.6
+      if (sw.goT && sw.goU) {
+        sw.target = sw.goT
+        sw.targetUid = sw.goU
+      }
+      sw.goT = undefined
+      sw.goU = undefined
+      if (told && this.knownRace(W.fac)) this.feed('⚑', `${name}: ${factionName(W.fac)} kara çatışmasını kazandı (${W.n} asker kaldı) ve gemilerine bindi`, 'info')
+    }
+    this.removeBrawl(b)
+    if (sl) this.dropSortie(sl)
+    if (!W && sa) this.dropSortie(sa)
+    if (!W && sb) this.dropSortie(sb)
+  }
+
+  /* ---------- Görünür kara çatışması: gemiler iner, askerler çıkar, çatışma gözünün önünde ---------- */
+  private brawlView(b: Brawl, planet: Planet, dt: number) {
+    const R = planet.def.radius
+    const onFoot = this.layer === 'foot'
+    if (!b.view) {
+      b.view = { roots: [], air: [] }
+      for (const [side, k] of [[b.a, 0], [b.b, 1]] as const) {
+        if (!side) continue
+        for (let i = 0; i < Math.min(3, side.landed); i++) {
+          const root = this.raceShipVisual(side.fac).root
+          root.scale.setScalar(1.8)
+          const ld = this.offsetDir(side.ldir, i * 2.1, 6 + i * 5, R, new Vector3())
+          root.userData.ldir = ld
+          root.userData.side = k
+          this.mapRoot.add(root)
+          b.view.roots.push(root)
+        }
+      }
+      const sb = b.b ? this.sortieById(b.b.sid) : undefined
+      for (let i = 0; i < Math.min(3, sb?.air ?? 0); i++) {
+        const root = this.raceShipVisual((b.b as BrawlSide).fac).root
+        root.scale.setScalar(1.6)
+        this.mapRoot.add(root)
+        b.view.air.push({ root, ang: i * 2.1, fireT: 1.5 + i })
+      }
+    }
+    for (const r of b.view.roots) {
+      if (r.userData.lifted) continue
+      const d = this.worldDir(r.userData.ldir as Vector3, planet, vO8)
+      r.position.copy(planet.pos).addScaledVector(d, R + 1.6)
+      vO6.set(1, 0, 0).cross(d)
+      if (vO6.lengthSq() < 1e-4) vO6.set(0, 0, 1)
+      r.up.copy(d)
+      r.lookAt(vO4.copy(r.position).add(vO6))
+    }
+    // Asker sayısı kadar (en çok 14 aynı anda; düştükçe gemiden yenisi iner).
+    for (const [side, k] of [[b.a, 0], [b.b, 1]] as const) {
+      if (!side || side.n <= 0) continue
+      const live = this.units.filter((u) => u.alive && u.brawl === b.id && u.side === k).length
+      const want = Math.min(side.n, Game.VIEW_CAP) - live
+      const m = this.tierMul(side.fac)
+      const base = this.worldDir(side.ldir, planet, new Vector3())
+      for (let i = 0; i < want; i++) {
+        const kind: InvaderKind = (live + i) % 4 === 3 ? 'brute' : (live + i) % 3 === 2 ? 'spitter' : 'runner'
+        const at = this.offsetDir(base, Math.random() * Math.PI * 2, 2 + Math.random() * 4, R, new Vector3())
+        const u = this.makeUnit(kind, side.fac, true, null, planet, at)
+        u.hullMax = Math.round(u.hullMax * m)
+        u.hull = u.hullMax
+        u.brawl = b.id
+        u.side = k
+        u.raider = b.kind === 'natives'
+        this.unitBase.set(u, u.root.scale.x)
+        this.unitLdir.set(u, this.toLocal(at, planet, new Vector3()))
+        this.surfacePos(at, planet, 1.2, vO2)
+        this.sparks.burst(vO2, u.spec.color, 5, 6, 1, at)
+      }
+    }
+    // Havadaki gemiler dönüp tarar: rakip askerlere ateş eder.
+    const foesOf = (k: 0 | 1) => this.units.filter((u) => u.alive && u.brawl === b.id && u.side !== k)
+    if (b.b) {
+      const center = this.worldDir(b.b.ldir, planet, new Vector3())
+      for (const a of b.view.air) {
+        a.ang += dt * 0.5
+        vO6.set(1, 0, 0).cross(center)
+        if (vO6.lengthSq() < 1e-4) vO6.set(0, 0, 1)
+        vO6.normalize()
+        vO3.crossVectors(center, vO6)
+        a.root.position.copy(planet.pos).addScaledVector(center, R + 55).addScaledVector(vO6, Math.cos(a.ang) * 30).addScaledVector(vO3, Math.sin(a.ang) * 30)
+        a.root.lookAt(planet.pos)
+        a.fireT -= dt
+        if (a.fireT <= 0) {
+          a.fireT = 2.2 + Math.random()
+          const list = foesOf(1)
+          const t = list[Math.floor(Math.random() * list.length)]
+          if (t) {
+            this.tracers.fire(a.root.position, t.root.position, WAR[b.b.fac].color, 0.3, 0.25)
+            this.botHit(t, 6 * this.tierMul(b.b.fac), planet)
+          }
+        }
+      }
+    }
+    if (onFoot) {
+      // Yerde gerçek boyda.
+      for (const u of this.units) if (u.alive && u.brawl === b.id) u.root.scale.setScalar(this.unitBase.get(u) ?? u.root.scale.x)
+      return
+    }
+    this.brawlShipSim(b, planet, dt)
+  }
+  /** Gemideyken görünen kara çatışması: askerler rakibe (ya da Garibanlara) yürür ve vurur. */
+  private brawlShipSim(b: Brawl, planet: Planet, dt: number) {
+    const R = planet.def.radius
+    const alt = this.pos.distanceTo(planet.pos) - R
+    const grow = clamp(1 + alt / 70, 1, 3)
+    const mine = this.units.filter((u) => u.alive && u.brawl === b.id)
+    for (const u of mine) {
+      if (!u.alive) continue
+      const ld = this.unitLdir.get(u) ?? this.toLocal(u.dir, planet, new Vector3())
+      this.worldDir(ld, planet, u.dir)
+      u.phase += dt
+      u.cool = Math.max(0, u.cool - dt)
+      u.attack = Math.max(0, u.attack - dt)
+      let foeU: Unit | null = null
+      let foeL: Local | null = null
+      let bd = Infinity
+      for (const v of mine) {
+        if (!v.alive || v.side === u.side) continue
+        const d = this.arc(u.dir, v.dir, R)
+        if (d < bd) {
+          bd = d
+          foeU = v
+        }
+      }
+      if (u.raider) {
+        for (const l of this.locals) {
+          if (!l.alive) continue
+          const d = this.arc(u.dir, l.home, R)
+          if (d < bd) {
+            bd = d
+            foeL = l
+            foeU = null
+          }
+        }
+      }
+      const face = foeU ? foeU.dir : foeL ? foeL.home : null
+      let moving = false
+      if (face) {
+        const reach = u.spec.reach + (foeU ? foeU.spec.radius : 0.8) + u.spec.radius
+        if (bd > reach * 0.8) {
+          this.slideToward(u.dir, face, u.spec.speed * dt, R)
+          moving = true
+        }
+        if (bd <= reach && u.cool <= 0) {
+          u.cool = u.spec.cool
+          u.attack = 0.35
+          const dmg = u.spec.dmg * this.tierMul(u.faction)
+          if (u.spec.reach > 6) this.tracers.fire(vO2.copy(u.root.position).addScaledVector(u.dir, 1.4), vO3.copy(foeU ? foeU.root.position : (foeL as Local).root.position), u.spec.color, 0.14, 0.18)
+          if (foeU) this.botHit(foeU, dmg, planet)
+          else if (foeL) this.hitLocal(foeL, dmg, planet, u.dir, 'unit', true)
+        }
+        vO2.copy(face).addScaledVector(u.dir, -u.dir.dot(face))
+        if (vO2.lengthSq() > 1e-8) {
+          vO2.normalize()
+          vO3.crossVectors(u.dir, vO2).normalize()
+          u.root.quaternion.setFromRotationMatrix(basis.makeBasis(vO3, u.dir, vO2))
+        }
+      }
+      ld.copy(this.toLocal(u.dir, planet, vO3))
+      this.unitLdir.set(u, ld)
+      u.root.position.copy(planet.pos).addScaledVector(u.dir, R + 1.05)
+      u.root.scale.setScalar((this.unitBase.get(u) ?? 1) * grow)
+      if (this.animNow(u)) this.stepRig(u.rig, moving ? u.spec.speed : 0.4, false, u.attack)
+    }
+  }
+  private dropBrawlView(b: Brawl) {
+    if (!b.view) return
+    for (const r of b.view.roots) {
+      if (r.userData.lifted) continue
+      r.removeFromParent()
+      this.disposeMats(r)
+    }
+    for (const a of b.view.air) {
+      a.root.removeFromParent()
+      this.disposeMats(a.root)
+    }
+    b.view = undefined
+    // Askerler sahneden kalkar (ölmez): sayıları çatışmada kalır.
+    this.units = this.units.filter((u) => {
+      if (u.brawl !== b.id) return true
+      this.flash.forget(u.root)
+      this.mapRoot.remove(u.root)
+      this.disposeMats(u.root)
+      return false
+    })
+  }
+  /** Çatışma askeri düştü: tarafının sayısı azalır (görünürken de gerçek). */
+  private brawlLoss(u: Unit) {
+    const b = this.brawls.find((x) => x.id === u.brawl)
+    if (!b) return
+    const side = u.side === 1 ? b.b : b.a
+    if (side) side.n = Math.max(0, side.n - 1)
+  }
+  /** Yerli için: yakındaki karakol askeri (Garibanlar kendini savunur). */
+  private raiderNear(local: Local, R: number) {
+    let best: Unit | null = null
+    let bd = 60
+    for (const u of this.units) {
+      if (!u.alive || !u.raider) continue
+      const d = this.arc(u.dir, local.home, R)
+      if (d < bd) {
+        bd = d
+        best = u
+      }
+    }
+    return best ? { u: best, d: bd } : null
+  }
+
+  /* ---------- Kayıt ---------- */
+  private warSnapshot() {
+    return {
+      seq: this.warSeq,
+      sorties: this.sorties.map((s) => ({ ...s, pos: this.v3(s.pos), fleetId: undefined })),
+      brawls: this.brawls.map((b) => ({ ...b, view: undefined, a: { ...b.a, ldir: this.v3(b.a.ldir) }, b: b.b ? { ...b.b, ldir: this.v3(b.b.ldir) } : null })),
+    }
+  }
+  private warRestore(w: unknown) {
+    this.sorties = []
+    this.brawls = []
+    const g = w as { seq?: number; sorties?: (Omit<Sortie, 'pos'> & { pos: V3 })[]; brawls?: (Omit<Brawl, 'a' | 'b'> & { a: Omit<BrawlSide, 'ldir'> & { ldir: V3 }; b: (Omit<BrawlSide, 'ldir'> & { ldir: V3 }) | null })[] } | undefined
+    if (!g) return
+    this.warSeq = g.seq ?? 0
+    for (const s of g.sorties ?? []) this.sorties.push({ ...s, pos: new Vector3(...s.pos), fleetId: undefined })
+    for (const b of g.brawls ?? []) this.brawls.push({ ...b, view: undefined, a: { ...b.a, ldir: new Vector3(...b.a.ldir) }, b: b.b ? { ...b.b, ldir: new Vector3(...b.b.ldir) } : null })
   }
 
   /** Kışla eğitimi: kuyruktaki asker süresi dolunca nüfusa ve ana karakter sınırına eklenir. */
@@ -15845,7 +17255,8 @@ class Game {
     let rate = 0
     for (const c of Object.values(this.colonies)) {
       // Nüfus, gezegen yüklü olmasa da seviyeye göre büyür.
-      c.pop = Math.min(this.capOf(c), c.pop + popGrowth(c.level) * dt)
+      // Sınırın üstündeki nüfus (gelen asker, sığınan mürettebat) silinmez; yalnız büyüme sınırda durur.
+      if (c.pop < this.capOf(c)) c.pop = Math.min(this.capOf(c), c.pop + popGrowth(c.level) * dt)
       this.trainTick(c, dt)
       if (!this.mine(c)) continue
       if (c.kind === 'main') rate += 0.08 + 0.05 * c.level
@@ -16014,10 +17425,86 @@ class Game {
         })),
       homeOf: (id: OriginId) => homeSystem(id),
       origins: () => ORIGINS.map((o) => o.id),
-      botTick: (n = 1) => {
-        for (let i = 0; i < n; i++) game.botEvent()
+      botTick: (n = 1, adv = 40) => {
+        for (let i = 0; i < n; i++) {
+          game.botEvent()
+          // Seferler gerçek: hamleler arasında yol ve çatışma süresi geçer.
+          for (let k = 0; k < adv * 4; k++) game.updateWar(0.25, 0.25)
+        }
         return Object.values(game.colonies).filter((c) => !game.mine(c)).length
       },
+      warAdvance: (sec: number, step = 0.25) => {
+        for (let k = 0; k < sec / step; k++) game.updateWar(step, step)
+        return game.sorties.length
+      },
+      warInfo: () => ({
+        sorties: game.sorties.map((x) => ({ id: x.id, by: x.by, kind: x.kind, uid: x.uid, target: x.target, targetUid: x.targetUid, ships: x.ships, troops: x.troops, land: x.land ?? null, flee: x.flee ?? null, chase: x.chase ?? null, fleet: x.fleetId ?? null, air: x.air ?? 0, airCrew: x.airCrew ?? 0 })),
+        brawls: game.brawls.map((b) => ({ id: b.id, kind: b.kind, planet: b.planetId, uid: b.uid, a: { fac: b.a.fac, n: b.a.n }, b: b.b ? { fac: b.b.fac, n: b.b.n, sid: b.b.sid } : null, view: Boolean(b.view) })),
+        gw: game.groundWar ? { planet: game.groundWar.planetId, by: game.groundWar.by, n: game.groundWar.n, reserve: game.groundWar.reserve, landed: game.groundWar.landed, sid: game.groundWar.sid ?? null } : null,
+      }),
+      colonyOf: (id: string) => {
+        const c = game.colonies[id]
+        return c ? { owner: c.owner, pop: Math.floor(c.pop), ships: game.shipsOf(c), level: c.level, turrets: c.turrets.filter((t) => t.alive).length, hull: c.hull, universe: c.universe, def: game.defenseOf(c) } : null
+      },
+      setColony: (id: string, v: { pop?: number; ships?: number }) => {
+        const c = game.colonies[id]
+        if (!c) return false
+        if (v.pop != null) c.pop = v.pop
+        if (v.ships != null) c.ships = v.ships
+        return true
+      },
+      natives: (id: string) => {
+        const info = game.defInfoPub(id)
+        return info ? { left: game.nativesLeftOf(info), aga: game.agaLeftOf(id), cleared: game.cleared.has(id) } : null
+      },
+      planetsOf: (uid: string) => UNIVERSES[uid as UniId].planets.map((d) => ({ id: d.id, name: d.name, landable: d.landable !== false && !d.heat, home: Boolean(d.home), colony: game.colonies[d.id]?.owner ?? null })),
+      launch: (fromId: string, kind: 'found' | 'raid' | 'back', target: string, troops: number, ships: number) => {
+        const c = game.colonies[fromId]
+        const info = game.defInfoPub(target)
+        if (!c || !info) return null
+        return game.launchSortie(c, kind, target, info.uid, troops, ships)?.id ?? null
+      },
+      sortiePos: (id: number) => {
+        const x = game.sorties.find((q) => q.id === id)
+        return x ? [x.pos.x, x.pos.y, x.pos.z] : null
+      },
+      fleetsInfo: () => game.fleets.map((f) => ({ id: f.id, fac: f.faction ?? null, count: f.count, crew: f.crew ?? null, sortie: f.sortie ?? null, state: f.state, d: Math.round(f.pos.distanceTo(game.pos)) })),
+      spawnSortie: (o: { by: string; uid: string; at: number[]; ships: number; troops: number; target: string; kind?: 'found' | 'raid' | 'back' }) => {
+        const info = game.defInfoPub(o.target)
+        const s: Sortie = { id: ++game.warSeq, by: o.by as OriginId, kind: o.kind ?? 'found', from: '', target: o.target, targetUid: info?.uid ?? (o.uid as UniId), uid: o.uid as UniId, pos: new Vector3(o.at[0], o.at[1], o.at[2]), ships: o.ships, troops: o.troops, start: o.ships }
+        game.sorties.push(s)
+        return s.id
+      },
+      raceFleet: (fac: string, n: number, at: number[], crew?: number) => {
+        const f = game.spawnFleet(n, 1, new Vector3(at[0], at[1], at[2]), 'patrol')
+        f.faction = fac as OriginId
+        f.talked = true
+        f.crew = crew ?? n * 3
+        f.funded = true
+        f.center.set(at[0], at[1], at[2])
+        return f.id
+      },
+      setRelTo: (fac: string, v: number) => {
+        game.relOf(fac as OriginId).rel = v
+        game.relOf(fac as OriginId).known = true
+      },
+      pactedPub: (a: string, b: string) => game.pacted(a as OriginId, b as OriginId),
+      nativeLookId: (id: string) => {
+        const info = game.defInfoPub(id)
+        return info ? nativeLook(info.def).id : null
+      },
+      skillInfo: () => ({ id: skillOf(game.originId).id, cd: game.skillCd }),
+      useSkillNow: () => {
+        const planet = game.footPlanet
+        if (!planet) return false
+        game.skillCd = 0
+        game.useSkillPub(planet)
+        return true
+      },
+      layoutOnly: (u: string) => game.layoutUniverse(u as UniId),
+      warSave: () => JSON.stringify(game.warSnapshotPub()),
+      warLoad: (j: string) => game.warRestorePub(JSON.parse(j)),
+      brawlUnits: () => game.units.filter((u) => u.alive && u.brawl).map((u) => ({ b: u.brawl, side: u.side, fac: u.faction, raider: Boolean(u.raider) })),
       addTime: (sec: number) => {
         game.properTime += sec
       },
@@ -16682,6 +18169,7 @@ class Game {
       },
       repairNow: () => game.repairShip(),
       footHurtNow: (n: number) => game.footHurt(n),
+      downT: () => game.downT,
       footHealNow: (sec: number) => {
         game.hitCd = 0
         for (let i = 0; i < sec * 10; i++) game.footHeal(0.1, 0)

@@ -38,6 +38,13 @@ export const WAR: Record<OriginId, WarProfile> = {
   k218: { tier: 'genç', fleet: 'Yüzgeçli, okyanus mavisi gemiler.', tactic: 'Jel topları ve yakın lazer; dağınık sürü halinde gelir.', attacks: ['goo', 'bolt', 'bolt'], color: 0x3a8ac8 },
   kepler186: { tier: 'genç', fleet: 'Canlı ağaç gövdeli gemiler.', tactic: 'Yavaş ama dayanıklı; kalkanlıları çok, lazerle dövüşür.', attacks: ['bolt', 'goo'], color: 0x6aa84a },
   gliese: { tier: 'gelişmiş', fleet: 'Lav damarlı kaya gövdeli ağır gemiler.', tactic: 'Ağır bombacılar ve güdümlü lav füzeleri; yavaş ama sert.', attacks: ['homing', 'bolt'], color: 0x8a3a1a },
+  tombis: {
+    tier: 'gelişmiş',
+    fleet: 'Yuvarlak, altın kurdeleli beşik gemiler.',
+    tactic: 'Kalabalık sürü: kalkanlı beşikler önde, arkadan tatlı ama sert ninni topları. Altın kuzenleri gibi süzülürler.',
+    attacks: ['goo', 'homing', 'bolt'],
+    color: 0xf6c6a0,
+  },
   kepler452: {
     tier: 'kadim',
     fleet: 'Altın kaplı, süslü saray gemileri.',

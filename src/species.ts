@@ -17,6 +17,7 @@ const ORIGIN_LOOKS: Record<OriginId, Look> = {
   kepler186: { id: 'kepler186', name: 'Filiz', form: 'sprout', style: 'walk', body: 0x4e8f38, skin: 0xcfe8a8 },
   gliese: { id: 'gliese', name: 'Kızıl', form: 'golem', style: 'waddle', body: 0xc45a22 },
   kepler452: { id: 'kepler452', name: 'Altın', form: 'regal', style: 'float', body: 0xe0b15a, skin: 0xfff0c0 },
+  tombis: { id: 'tombis', name: 'Tombiş', form: 'cherub', style: 'float', body: 0xf2c860, skin: 0xffd9c2 },
 }
 
 
@@ -41,6 +42,7 @@ const FOOT: Record<OriginId, FootTrait> = {
   kepler186: { speed: 1, jump: 1, punch: 0.9, reach: 1, regen: 1.6, blurb: 'toprağa basınca iyileşir' },
   gliese: { speed: 0.8, jump: 0.8, punch: 1.65, reach: 1.1, regen: 0, blurb: 'kaya yumruk: yavaş, çok sert' },
   kepler452: { speed: 1.12, jump: 1.2, punch: 1.3, reach: 1.1, regen: 0.6, blurb: 'süzülür, her şeyde iyi' },
+  tombis: { speed: 1.05, jump: 1.25, punch: 1.05, reach: 0.95, regen: 0.4, blurb: 'süzülen kocaman kafa: yükseğe sıçrar, yavaşça iyileşir' },
 }
 
 export function footTrait(id: OriginId): FootTrait {
@@ -55,6 +57,7 @@ const VILLAGE_ORIGIN: Partial<Record<Village, OriginId>> = {
   red: 'gliese',
   mars: 'mars',
   gold: 'kepler452',
+  cherub: 'tombis',
   shadow: 'proxima',
 }
 
@@ -89,7 +92,7 @@ export function nativeLook(def: PlanetDef): Look {
   // Irklar yalnız kendi ev gezegeninde yerlidir; başka gezegende ancak gerçekten koloni kurarak (ya da
   // delikler açılınca işgal ederek) bulunurlar. Hareketsiz duran "ırk köyü" yoktur: oralar Garibanlarındır.
   if (def.village !== 'cherub' && !def.home) return GARIBAN_LOOK
-  if (def.village === 'cherub') return CHERUB_LOOK
+  // Tombiş köyleri (Soluk Derin) artık oynanabilir Tombiş ırkının soydaşları.
   const origin = def.village ? VILLAGE_ORIGIN[def.village] : undefined
   if (origin) return ORIGIN_LOOKS[origin]
   const variant = def.kind
@@ -108,5 +111,6 @@ export function nativeLook(def: PlanetDef): Look {
 export function factionName(id: OriginId) {
   if (id === 'earth') return 'Dünya insanları'
   if (id === 'mars') return 'Eski Marslılar'
+  if (id === 'tombis') return 'Tombişler'
   return `${originById(id).planet} halkı`
 }

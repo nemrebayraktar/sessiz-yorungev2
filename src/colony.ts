@@ -200,6 +200,10 @@ export type Colony = {
   /** Komutan eğitimi ve doğmayı bekleyen komutan. */
   cmdT?: number
   cmdWaiting?: number
+  /** Hangardaki gemi sayısı (seferler bunlarla yapılır). */
+  ships?: number
+  /** Gelen baskının gerçek asker sayısı (sıradaki dalga bu kadar olur). */
+  waveN?: number
 }
 
 export type ColonyOrder = 'serbest' | 'on' | 'arka' | 'hucum'
@@ -230,6 +234,11 @@ export type Unit = {
   hunter?: boolean
   /** Peşinden gezegene inen düşman gemisinin mürettebatı (çıkarma grubunun kimliği). */
   chaser?: number
+  /** Irklar arası kara çatışmasının askeri: çatışma kimliği ve tarafı. */
+  brawl?: number
+  side?: 0 | 1
+  /** Garibanlara (yerlilere) saldıran karakol askeri. */
+  raider?: boolean
   /** Çekirdeğin başında nöbet tutan iri asker (uzağa gitmez). */
   guard?: boolean
   colonyId: string // yerleşimcinin üssü (gezegen kimliği)

@@ -735,6 +735,46 @@ export function buildLandmark(owner: OriginId | string, level: number, tint: num
       main.add(dome, crown)
       break
     }
+    case 'tombis': {
+      // Tombiş yurdu: dev beşik saray. Yuvarlak kabuk, altın kurdele, pembe kubbe; üstünde dönen yıldızlı dönence.
+      const cream = new MeshStandardMaterial({ color: 0xfff0dc, roughness: 0.45 })
+      const gold = new MeshStandardMaterial({ color: 0xf2c860, metalness: 0.8, roughness: 0.25, emissive: 0x5a3a08, emissiveIntensity: 0.3 })
+      const pink = new MeshStandardMaterial({ color: 0xffb8d2, roughness: 0.5, emissive: 0x5a1a30, emissiveIntensity: 0.2 })
+      const shell = new Mesh(new SphereGeometry(4.6, 24, 16, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.65), cream)
+      shell.position.y = 3.2
+      const band = new Mesh(new TorusGeometry(4.5, 0.32, 10, 40), gold)
+      band.rotation.x = Math.PI / 2
+      band.position.y = 4.2
+      const dome = new Mesh(new SphereGeometry(3.2, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), pink)
+      dome.position.y = 4.4
+      for (const x of [-1.4, 1.4]) {
+        const bow = new Mesh(new SphereGeometry(1, 12, 8), gold)
+        bow.scale.set(1.5, 0.8, 0.5)
+        bow.position.set(x, 7.9, 0)
+        main.add(bow)
+      }
+      const pole = new Mesh(new CylinderGeometry(0.14, 0.14, 4, 8), gold)
+      pole.position.y = 9.4
+      const mobile = new Group()
+      mobile.position.y = 11.4
+      mobile.name = 'spin'
+      const hoop = new Mesh(new TorusGeometry(2.4, 0.1, 6, 40), gold)
+      hoop.rotation.x = Math.PI / 2
+      mobile.add(hoop)
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2
+        const star = new Mesh(new OctahedronGeometry(0.45), i % 2 ? glow : gold)
+        star.position.set(Math.cos(a) * 2.4, -1.1, Math.sin(a) * 2.4)
+        const str = new Mesh(new CylinderGeometry(0.03, 0.03, 1.1, 4), cream)
+        str.position.set(Math.cos(a) * 2.4, -0.55, Math.sin(a) * 2.4)
+        mobile.add(star, str)
+      }
+      const moon = new Mesh(new TorusGeometry(0.7, 0.28, 8, 20, Math.PI * 1.3), glow)
+      moon.position.y = 0.9
+      mobile.add(moon)
+      main.add(shell, band, dome, pole, mobile)
+      break
+    }
     default: {
       // Yabani / buz: taş totem.
       const stone = stoneMat(0x6a7480, 0.05)

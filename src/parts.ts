@@ -84,6 +84,7 @@ const LEGEND: Record<OriginId, { prefix: string; bias: Slot }> = {
   kepler186: { prefix: 'Kök', bias: 'shield' },
   gliese: { prefix: 'Kor', bias: 'weapon' },
   kepler452: { prefix: 'Taç', bias: 'weapon' },
+  tombis: { prefix: 'Beşik', bias: 'shield' },
 }
 
 const LEGEND_NAME: Record<Slot, string> = {

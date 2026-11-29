@@ -390,6 +390,7 @@ const ARM_STYLE: Record<string, ArmStyle> = {
   kepler186: { suit: 0x5a2a1a, glove: 0x8a3a2a, r: 0.9, hand: 'vine', extra: 0x7aff7a },
   gliese: { suit: 0x2a1a14, glove: 0x3a2418, r: 1.5, hand: 'rock', extra: 0xff5a1a },
   kepler452: { suit: 0xc8a050, glove: 0xf0d890, r: 0.95, hand: 'gold', extra: 0xffe08a },
+  tombis: { suit: 0xf2c860, glove: 0xffd9c2, r: 0.85, hand: 'glove', extra: 0xff9ec4 },
 }
 
 function buildArm(kind: string, side: number, neon: Color) {
@@ -932,6 +933,15 @@ export function buildPilot(kind: string) {
     body.position.y = 0.7
     const head = new Mesh(new SphereGeometry(0.22, 12, 10), limb(0xffe2b0))
     head.position.y = 1.45
+    g.add(body, head)
+    return g
+  }
+  if (kind === 'tombis') {
+    // Tombiş pilot: minik gövde, kocaman kafa.
+    const body = new Mesh(new SphereGeometry(0.28, 12, 10), limb(0xf2c860))
+    body.position.y = 0.45
+    const head = new Mesh(new SphereGeometry(0.5, 14, 12), limb(0xffd9c2))
+    head.position.y = 1.15
     g.add(body, head)
     return g
   }

@@ -58,6 +58,7 @@ export const PERSONA: Record<OriginId, Persona> = {
   kepler186: { leader: 'Kök Ana', temper: 0.3, greed: 0.3, pride: 0.4, greet: 'Toprak seni hissediyor. Ağır basma.', angry: 'Kökler sabırlıdır; ama sonunda her şeyi sarar.', warm: 'Tohum ekiyoruz. Sen de ek.', sells: 'ore' },
   gliese: { leader: 'Kor Hükümdarı Thrag', temper: 0.85, greed: 0.5, pride: 0.8, greet: 'Kızıl güneşler altında yalnız güçlüler konuşur.', angry: 'EZİLECEKSİN.', warm: 'Güçlüsün. Saygı duyuyoruz. Şimdilik.', sells: 'ore' },
   kepler452: { leader: 'Altın Taç', temper: 0.5, greed: 0.7, pride: 0.95, greet: 'Huzurumuzda eğil, genç tür.', angry: 'Altın sabırsızlığı affetmez.', warm: 'Değerini kanıtladın. Tacın gölgesinde güvendesin.', sells: 'crystal' },
+  tombis: { leader: 'Mama Pıtırcık', temper: 0.6, greed: 0.55, pride: 0.75, greet: 'Hıı? Sen de kimsin? Kuzenlerimiz Altınlar seni tanıyor mu?', angry: 'Ağlarız ama vururuz da! Hem de çok!', warm: 'Sen tatlısın. Gel, ninnimizi dinle.', sells: 'energy' },
 }
 
 export function newRelation(): Relation {

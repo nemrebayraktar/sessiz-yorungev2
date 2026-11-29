@@ -78,6 +78,13 @@ export const RACE_STORY: Record<OriginId, RaceStory> = {
     shipBlurb: 'Kaya zırh, lav çatlakları. Ağır ateş gücü.',
     opening: 'Üç güneş battığında Kızıllar savaşa çıkar. Kara delikten gelen çağrı onlara bir meydan okuma gibi geldi.',
   },
+  tombis: {
+    people: 'Tombişler',
+    who: "Soluk Derin'in hafif çekiminde süzülen, kafaları gövdelerinden büyük, bebek yüzlü bir tür. Altınların kuzenleri: onlar kadar güçlü değiller ama onlara çok yakınlar.",
+    ship: 'Beşik',
+    shipBlurb: 'Yuvarlak, kurdeleli küçük beşik gemi. Kalkanı güçlü, hızlı döner.',
+    opening: 'Tombişler kara delikten gelen çağrıyı bir ninni sandı. Altın kuzenleri gülümsedi; sen beşiğine bindin ve kendi yolunu çizdin.',
+  },
   kepler452: {
     people: 'Altınlar',
     who: "Kepler-452b'nin yaşlı yıldızı altında olgunlaşmış, süzülerek gezen soylu bir tür. En eski ve en güçlü olanlar onlar.",
@@ -123,7 +130,7 @@ const NAMED_LORE: Record<string, string> = {
 export const SYSTEM_LORE: Partial<Record<UniId, string>> = {
   avlu: 'Sessiz Avlu: dokuz türün yollarının kesiştiği kara delik avlusu. Çağrı buradan geliyor.',
   kizil: 'Kızıl Sığ: kızıl cücelerin kalabalık sığlığı. Kapılar buradan her yöne açılır.',
-  soluk: 'Soluk Derin: galaksinin unutulmuş, loş köşesi. En yaşlı türlere giden yol buradan geçer.',
+  soluk: 'Soluk Derin: galaksinin unutulmuş, loş köşesi. Tombişlerin yurdu: Altınların koca kafalı, bebek yüzlü kuzenleri burada süzülür. En yaşlı türlere giden yol buradan geçer.',
 }
 
 export function planetLore(def: PlanetDef, owner?: string, villages = true): string {

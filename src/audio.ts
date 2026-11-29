@@ -458,7 +458,7 @@ export class AudioBus {
     }
     if (kind !== 'die' && this.voiceBudget <= 0) return
     this.voiceBudget--
-    const tm = RACE_TIMBRE[race] ?? RACE_TIMBRE[race.startsWith('wild') || race === 'gariban' ? 'wild' : race === 'cherub' ? 'kepler452' : 'earth']
+    const tm = RACE_TIMBRE[race] ?? RACE_TIMBRE[race.startsWith('wild') || race === 'gariban' ? 'wild' : race === 'cherub' ? 'tombis' : 'earth']
     const v = tm.voice
     const k = kind === 'die' ? 1.4 : kind === 'hurt' ? 1 : 0.8
     const pitch = v.pitch * (kind === 'hurt' ? 1.25 : kind === 'die' ? 0.8 : 1) * (0.92 + Math.random() * 0.16)
@@ -625,6 +625,10 @@ export class AudioBus {
         for (const [i, f] of [523, 659, 784].entries()) this.sweep(f * up, f * up * 1.01, 0.35, 'sine', 0.03 * g, i * 0.03)
         this.noiseHit(8000, 1, 0.3, 0.015 * g, 'highpass', 0.1)
         break
+      case 'cherub': // kıkırdayan ninni: yükselen tatlı üçlü, bebek gıgıldaması
+        for (const [i, f] of [660, 880, 990, 1320].entries()) this.sweep(f * up, f * up * 0.96, 0.16, 'triangle', 0.028 * g, i * 0.07)
+        this.sweep(420 * up, 640 * up, 0.1, 'sine', 0.04 * g, 0.3, 30)
+        break
       case 'yeti': // kükreme + çifte darbe
         this.sweep(150 * up, 90, 0.35, 'sawtooth', 0.05 * g, 0, 40)
         this.noiseHit(300, 0.8, 0.3, 0.08 * g, 'lowpass', 0.2)
@@ -729,6 +733,7 @@ const RACE_TIMBRE: Record<string, Timbre> = {
   kepler186: { voice: { kind: 'rustle', pitch: 330, dur: 0.18 }, shot: { from: 700, to: 500, dur: 0.08, type: 'triangle', gain: 0.03, noise: 2400 }, engine: 180, step: 1200 },
   gliese: { voice: { kind: 'rock', pitch: 90, dur: 0.22 }, shot: { from: 300, to: 90, dur: 0.16, type: 'sawtooth', gain: 0.045, noise: 600 }, engine: 90, step: 220 },
   kepler452: { voice: { kind: 'bell', pitch: 520, dur: 0.22 }, shot: { from: 990, to: 990, dur: 0.12, type: 'sine', gain: 0.03 }, engine: 210, step: 800 },
+  tombis: { voice: { kind: 'chirp', pitch: 760, dur: 0.16 }, shot: { from: 1320, to: 880, dur: 0.1, type: 'triangle', gain: 0.028 }, engine: 230, step: 1000 },
   ice: { voice: { kind: 'roar', pitch: 140, dur: 0.3 }, shot: { from: 500, to: 200, dur: 0.1, type: 'square', gain: 0.03 }, engine: 140, step: 300 },
   wild: { voice: { kind: 'growl', pitch: 200, dur: 0.16 }, shot: { from: 500, to: 200, dur: 0.1, type: 'square', gain: 0.03 }, engine: 140, step: 400 },
 }

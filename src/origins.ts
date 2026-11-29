@@ -10,6 +10,7 @@ export type OriginId =
   | 'kepler186'
   | 'gliese'
   | 'kepler452'
+  | 'tombis'
 
 export type AbilityId = 'cloak' | 'mend' | 'stun' | 'well'
 
@@ -238,6 +239,28 @@ export const ORIGINS: Origin[] = [
     ability2: 'well',
     abilityText: 'Efsane. Sersemletme dalgası ve mini kara delik.',
   },
+  {
+    id: 'tombis',
+    planet: 'Soluk Derin',
+    distance: 'galaksinin soluk kıyısı',
+    fact: 'Hafif çekimde süzülen kocaman kafalı bebekler: Altınların kuzenleri.',
+    pilot: 'Pıtır',
+    species: 'alien',
+    ship: 'Beşik',
+    legend: false,
+    speed: 4,
+    armor: 3,
+    weaponBar: 3,
+    stealthBar: 3,
+    hull: 100,
+    shield: 70,
+    engine: 1.18,
+    weapon: 1.0,
+    stealth: 1.0,
+    regen: 9,
+    ability: 'stun',
+    abilityText: 'Ninni dalgası: yakındaki avcıları uyutur (sersemletir). Kalkanı güçlü, beşiği çevik.',
+  },
 ]
 
 export function originById(id: OriginId) {
@@ -258,7 +281,7 @@ export function originTier(id: OriginId) {
   if (id === 'earth' || id === 'mars') return 0
   if (id === 'proxima' || id === 'alpha') return 1
   if (id === 'trappist' || id === 'k218') return 2
-  if (id === 'kepler186' || id === 'gliese') return 3
+  if (id === 'kepler186' || id === 'gliese' || id === 'tombis') return 3
   return 4
 }
 
@@ -282,6 +305,8 @@ export function signatureWeapon(id: OriginId): WeaponId {
 export function homeSystem(id: OriginId): UniId {
   if (id === 'earth') return 'gunes'
   if (id === 'mars') return 'marskol'
+  // Tombişler: Altınların kuzenleri, Soluk Derin'de yaşar.
+  if (id === 'tombis') return 'soluk'
   return id
 }
 
@@ -400,6 +425,7 @@ function courtyard(id: string, theme: number, cousins = false): PlanetSource {
     if (cousins) {
       // Tombişler (Altınların kuzenleri) bu sistemin en büyük iki karasal gezegeninde yaşar.
       const homes = out.filter((p) => p.landable !== false && !p.heat && p.kind !== 'small').sort((a, b) => b.radius - a.radius).slice(0, 2)
+      if (homes[0]) homes[0].home = true
       for (const h of homes) {
         h.village = 'cherub'
         h.lore = `${h.name}. Tombişlerin yurdu: Altınların tombul, bebek yüzlü kuzenleri. Süzülerek dolaşır, gülerek savaşırlar; yurtlarını kimseye bırakmazlar.`

@@ -61,6 +61,46 @@ export function drawPortrait(canvas: HTMLCanvasElement, id: OriginId) {
     face(ctx, '#b08968', '#5c4636', '#fff4e8', '#24180e')
     ctx.fillStyle = '#5c4636'
     ctx.fillRect(70, 188, 80, 28)
+  } else if (id === 'tombis') {
+    // Tombiş: kocaman yuvarlak bebek kafası, al yanaklar, emzik, külah.
+    ctx.fillStyle = '#ffd9c2'
+    ctx.beginPath()
+    ctx.arc(110, 150, 86, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#f2c860'
+    ctx.beginPath()
+    ctx.moveTo(60, 82)
+    ctx.lineTo(110, 6)
+    ctx.lineTo(160, 82)
+    ctx.closePath()
+    ctx.fill()
+    ctx.fillStyle = '#fff6e4'
+    ctx.beginPath()
+    ctx.arc(110, 8, 10, 0, Math.PI * 2)
+    ctx.fill()
+    for (const x of [78, 142]) {
+      ctx.fillStyle = '#2a1a0e'
+      ctx.beginPath()
+      ctx.arc(x, 140, 17, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#fff'
+      ctx.beginPath()
+      ctx.arc(x - 5, 134, 6, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = 'rgba(255,120,140,0.45)'
+      ctx.beginPath()
+      ctx.arc(x + (x < 110 ? -16 : 16), 176, 16, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.fillStyle = '#ff9ec4'
+    ctx.beginPath()
+    ctx.ellipse(110, 196, 24, 14, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = '#fff6e4'
+    ctx.lineWidth = 5
+    ctx.beginPath()
+    ctx.arc(110, 200, 9, 0, Math.PI * 2)
+    ctx.stroke()
   } else {
     face(ctx, '#f0e2c4', '#f4f0e4', '#fff', '#3a3428')
     ctx.strokeStyle = '#e4a15c'
