@@ -1289,6 +1289,8 @@ function cherub(look: CreatureLook): Parts {
     const w = part(sph(0.15, 10, 6), wingM, side * 0.2, 0.68, -0.26)
     w.scale.set(1.3, 0.8, 0.12)
     w.rotation.y = side * 0.6
+    w.name = 'wing'
+    w.userData.side = side
     wings.push(w)
   }
   p.armL.position.set(-0.3, 0.6, 0)
@@ -1468,6 +1470,8 @@ function minionParts(look: CreatureLook): Parts {
         const w = part(sph(0.12, 8, 6), wingM, side * 0.17, 0.62, -0.22)
         w.scale.set(1.3, 0.8, 0.12)
         w.rotation.y = side * 0.6
+        w.name = 'wing'
+        w.userData.side = side
         p.hips.add(w)
         p.wiggle.push(w)
       }

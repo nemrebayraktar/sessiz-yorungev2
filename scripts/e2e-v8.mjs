@@ -56,7 +56,7 @@ for (const id of origins) {
     const c = world.find((w) => w.owner === other && w.universe === homes[other] && w.home)
     if (!c) errors.push(`${tag} ${other} has no starting outpost in ${homes[other]}`)
   }
-  const foreignAtHome = world.filter((w) => w.universe === homes[id] && !w.mine)
+  const foreignAtHome = world.filter((w) => w.universe === homes[id] && !w.mine && !w.tutorial)
   if (foreignAtHome.length) errors.push(`${tag} foreign outposts in player home: ${JSON.stringify(foreignAtHome)}`)
   // v13: ev sistemi sakin başlar (eğitim devriyesi yok).
   if (s.smallFleets !== 0) errors.push(`${tag} home ships at start ${s.smallFleets}/${s.fleetCount}`)
@@ -202,7 +202,7 @@ const w0 = await page.evaluate(() => window.__sessiz.worldColonies())
 await page.evaluate(() => window.__sessiz.botTick(25))
 const w1 = await page.evaluate(() => window.__sessiz.worldColonies())
 const playerHome = homes.earth
-if (w1.some((w) => w.universe === playerHome && !w.mine)) errors.push('bots entered player home during grace period')
+if (w1.some((w) => w.universe === playerHome && !w.mine && !w.tutorial)) errors.push('bots entered player home during grace period')
 const homeCount = (list, owner) => list.filter((w) => w.owner === owner && w.universe === homes[owner]).length
 const grewHome = origins.filter((o) => o !== 'earth' && homeCount(w1, o) > homeCount(w0, o))
 if (grewHome.length < 3) errors.push(`bots did not expand in their own systems (${grewHome})`)

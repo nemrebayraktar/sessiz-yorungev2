@@ -55,3 +55,19 @@ export const WAR: Record<OriginId, WarProfile> = {
     color: 0xe8c060,
   },
 }
+
+/* Irk karakteri: yapay zekânın neye öncelik verdiği ve ne sıklıkla hamle yaptığı (saniye).
+   Saldırgan baskın ve gemiye, yayılmacı karakola, savunmacı tarete ve askere, tüccar zenginliğe ve ittifaka yatkın. */
+export type Temper = 'saldırgan' | 'yayılmacı' | 'savunmacı' | 'tüccar'
+export const CHARACTER: Record<OriginId, { kind: Temper; tempo: number; blurb: string }> = {
+  earth: { kind: 'tüccar', tempo: 24, blurb: 'Ticaret ve ittifakla büyür; gerektiğinde savaşır.' },
+  mars: { kind: 'savunmacı', tempo: 26, blurb: 'Zırhlı kaleler kurar, yurdunu bırakmaz; kaybettiğini geri ister.' },
+  proxima: { kind: 'saldırgan', tempo: 20, blurb: 'Gölgeden vurur; zayıf gördüğü üssü hemen basar.' },
+  alpha: { kind: 'tüccar', tempo: 24, blurb: 'Hesaplı: ittifak kurar, ancak kesin kazanacağı savaşa girer.' },
+  trappist: { kind: 'yayılmacı', tempo: 20, blurb: 'Her boş gezegene kristal diker; hızla yayılır.' },
+  k218: { kind: 'tüccar', tempo: 24, blurb: 'Sakin ve zengin; dalga yükselince sert vurur.' },
+  kepler186: { kind: 'yayılmacı', tempo: 21, blurb: 'Kökleri sabırla her gezegene uzanır.' },
+  gliese: { kind: 'saldırgan', tempo: 22, blurb: 'Yalnız güçlüler konuşur: sürekli savaş arar.' },
+  kepler452: { kind: 'yayılmacı', tempo: 22, blurb: 'Kadim ve hırslı: galaksiyi tacına katmak ister.' },
+  tombis: { kind: 'savunmacı', tempo: 25, blurb: 'Yurduna bağlı; gülerek savunur, kuzenlerine yaslanır.' },
+}

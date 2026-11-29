@@ -173,6 +173,8 @@ await S(() => window.__sessiz.stepWorld(60 * 3))
 await S(() => window.__sessiz.questGo('free'))
 await S(() => window.__sessiz.jump('alpha'))
 await page.waitForFunction(() => window.__sessiz.snap().universe === 'alpha' && !window.__sessiz.snap().fading, null, { timeout: 60000 })
+// v24: başta yalnız rakip düşman; Alpha ile savaşa gir ki üsleri filo kaldırsın.
+await S(() => window.__sessiz.setRelTo('alpha', -60))
 const ln = await S(() => window.__sessiz.launchNow())
 console.log('launch', ln)
 if (!(ln.added >= 1)) errors.push(`no fleet launched from a colony ${JSON.stringify(ln)}`)

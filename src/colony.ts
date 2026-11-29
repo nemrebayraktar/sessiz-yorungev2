@@ -204,6 +204,8 @@ export type Colony = {
   ships?: number
   /** Gelen baskının gerçek asker sayısı (sıradaki dalga bu kadar olur). */
   waveN?: number
+  /** Eğitim karakolu: rakip ırkın senin sistemindeki küçük üssü (yardım çağırmaz, sefer/filo çıkarmaz). */
+  tutorialPost?: boolean
 }
 
 export type ColonyOrder = 'serbest' | 'on' | 'arka' | 'hucum'

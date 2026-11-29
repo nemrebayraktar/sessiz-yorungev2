@@ -194,6 +194,8 @@ if (vp) {
 await S(() => window.__sessiz.jump('gunes'))
 await page.waitForTimeout(2600)
 const homeId = await S(() => window.__sessiz.worldColonies().find((c) => c.mine)?.id)
+// v24: başta yalnız rakip düşman; baskın için Proxima ile de savaşa gir.
+await S(() => window.__sessiz.setRelTo('proxima', -60))
 const r = await S(() => window.__sessiz.forceRaid())
 console.log('player raid', JSON.stringify(r))
 if (!r) errors.push('raid not created')
@@ -203,11 +205,12 @@ else {
   if (!s || !(s.troops >= 3)) errors.push(`raid sortie missing ${JSON.stringify(s)}`)
   if (!(r.t > 1)) errors.push(`raid eta should come from travel ${r.t}`)
   let fought = false
-  for (let i = 0; i < 80; i++) {
-    await S(() => window.__sessiz.warAdvance(5))
+  for (let i = 0; i < 400; i++) {
+    await S(() => window.__sessiz.warAdvance(1))
     const w2 = await W()
     if (w2.brawls.some((b) => b.kind === 'raid' && b.planet === r.planetId)) fought = true
-    if (!w2.sorties.some((x) => x.id === r.sid)) break
+    // Ana üs düşmez: yağmalayıp döner (kind 'back'); sefer bitti say.
+    if (!w2.sorties.some((x) => x.id === r.sid && x.kind === 'raid')) break
   }
   console.log('player raid fought', fought, JSON.stringify(await col(r.planetId)))
   if (!fought) errors.push('raid on player colony did not fight')

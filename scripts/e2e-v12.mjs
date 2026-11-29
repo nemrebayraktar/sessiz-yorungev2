@@ -133,18 +133,24 @@ else {
       await S(() => window.__sessiz.weakenDefenders())
       await S(() => window.__sessiz.stepGround(30))
       const now = await info()
-      if (!now.ground || now.colony?.mine) break
+      if (!now.ground || !now.colony) break
     }
     const i7 = await info()
-    console.log('captured', i7)
-    if (i6b.ground > 0 && !i7.colony?.mine) errors.push(`raid did not capture ${JSON.stringify(i7.colony)}`)
+    console.log('base fell', i7)
+    // v23: savunma düşünce üs patlar (otomatik senin olmaz); ekibin yerde kalır, üssü B ile sen kurarsın.
+    if (i6b.ground > 0 && i7.colony) errors.push(`enemy base should collapse ${JSON.stringify(i7.colony)}`)
+    if (i6b.ground > 0 && !(i7.ground > 0)) errors.push('squad vanished after the base fell')
     if (i7.colony?.mine && i7.ground !== 0) errors.push('squad not settled after capture')
     if (i7.colony?.mine && !(i7.colony.units >= 1)) errors.push('captured colony has no settlers')
   }
 }
 
-// 6) Telefon: Ekip düğmesi yalnız üssün yanında.
+// 6) Telefon: Ekip düğmesi yalnız üssün yanında (önce kendi üssüne dön).
 await S(() => window.__sessiz.skipRender(false))
+await S(() => window.__sessiz.board())
+await S(() => window.__sessiz.jump('gunes'))
+await page.waitForFunction(() => window.__sessiz.snap().universe === 'gunes' && !window.__sessiz.snap().fading, null, { timeout: 60000 })
+await S(() => window.__sessiz.landOnId('dunya'))
 await page.setViewportSize({ width: 390, height: 844 })
 await S(() => document.body.classList.add('force-touch'))
 await S(() => window.__sessiz.toCore())

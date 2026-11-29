@@ -186,21 +186,25 @@ if (shown) {
 
 // 8) İlk karşılaşmada ırk kataloğu (taramayla adını öğrenmiş olsan da).
 await S(() => window.__sessiz.questGo('free'))
-await S(() => window.__sessiz.fleetMeet('mars'))
+// v24: Marslılar baştan rakip (savaştasın: konuşmadan saldırır); ilk karşılaşmayı barıştaki bir ırkla dene.
+await S(() => window.__sessiz.fleetMeet('kepler186'))
 for (let i = 0; i < 20 && !(await S(() => window.__sessiz.encounterOpen())); i++) await S(() => window.__sessiz.stepWorld(20))
 const enc = await S(() => window.__sessiz.encounterOpen())
 const intro = await S(() => ({ shown: !document.getElementById('enc-intro').classList.contains('hidden'), text: document.getElementById('enc-intro').textContent }))
 console.log('encounter', enc, JSON.stringify(intro).slice(0, 160))
-if (!enc) errors.push('no encounter with the Mars fleet')
+if (!enc) errors.push('no encounter with the peaceful fleet')
 else if (!intro.shown || !/Katalog/.test(intro.text)) errors.push('no race catalog on the first encounter')
-if (!(await S(() => window.__sessiz.raceSeen())).includes('mars')) errors.push('race not marked as seen')
+if (!(await S(() => window.__sessiz.raceSeen())).includes('kepler186')) errors.push('race not marked as seen')
 if (!(await S(() => window.__sessiz.encShot()))) errors.push('no race picture in the encounter catalog')
 // İki ırkın filosu birbirine girer; biri gemi kaybeder.
 await S(() => window.__sessiz.encounterPick('flee'))
 await S(() => window.__sessiz.clearFleetsNow())
 await S(() => window.__sessiz.duelTest('gliese', 'alpha'))
 const dc0 = await S(() => window.__sessiz.fleetCounts('gliese', 'alpha'))
+// v24: rakip ırk baştan düşman; 12 dk boş beklerken seni avlamasın.
+await S(() => window.__sessiz.god(true))
 for (let i = 0; i < 12; i++) await S(() => window.__sessiz.stepWorld(60))
+await S(() => window.__sessiz.god(false))
 const dc1 = await S(() => window.__sessiz.fleetCounts('gliese', 'alpha'))
 console.log('fleet duel', dc0, '->', dc1)
 const sum = (l) => l.reduce((n, x) => n + Number(x.split(':')[1]), 0)
