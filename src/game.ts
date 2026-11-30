@@ -10348,7 +10348,7 @@ class Game {
       const orders: ('takip' | 'saldir' | 'koru')[] = ['takip', 'saldir', 'koru']
       orders.forEach((o, i) => {
         if (this.input.pressed(`Digit${i + 4}`) && this.escortOrder !== o) {
-          this.escortOrder = o
+          this.setEscortOrder(o)
           this.toast(`Eşlik gemileri: ${o === 'takip' ? 'Takip (yanında uçar)' : o === 'saldir' ? 'Saldır (seçili hedefe yüklenir)' : 'Koru (sana yaklaşanı vurur)'}`)
           this.audio.ui()
         }
@@ -10403,7 +10403,7 @@ class Game {
       if (this.escorts.length) {
         const o = this.escortOrder
         const setE = (x: 'takip' | 'saldir' | 'koru') => () => {
-          this.escortOrder = x
+          this.setEscortOrder(x)
           this.audio.ui()
         }
         group(`Eşlik ${this.escorts.length}`, [['4', o === 'takip', '◎ Takip', setE('takip')], ['5', o === 'saldir', '⚔ Saldır', setE('saldir')], ['6', o === 'koru', '⛨ Koru', setE('koru')]])
@@ -11422,13 +11422,17 @@ class Game {
     } else if (planet.def.lore) this.toast(planet.def.lore)
     else this.toast(planet.def.kind === 'small' ? `${planet.def.name}. Hafif — zıplama yükselir, havada süzülürsün.` : `${planet.def.name}. Ağır — adım yavaş, zıplama alçak.`)
     // Gemideyken başka bir üssün askerleri canlıysa önce yerlerine kaydedilir.
-    if (this.shipGround && this.shipGround !== planet.def.id) this.stashGround()
+    // Düşman üssü olmayan gezegende gemiden gördüğün ekibin kaydedilir; aşağıda olduğu yerlerden sana katılır.
+    const foeBase = this.colonyHere(planet)
+    if (this.shipGround && (this.shipGround !== planet.def.id || !foeBase || this.mine(foeBase))) this.stashGround()
     if (this.colonyHere(planet)) this.onLandColony(planet)
     else this.clearGround()
     this.disembark(planet)
     this.rescueStranded(planet)
     this.spawnFallen(planet)
     this.landingResponse(planet)
+    // Yerliler inişini duyar: oba nerede olursa olsun sana doğru yola çıkar (görünmez kalıp üssü kilitlemezler).
+    for (const l of this.locals) if (l.alive) l.alertT = Math.max(l.alertT ?? 0, 90)
     this.followDown(planet, pursuit)
     // Önceden inmiş ve hâlâ yerde bekleyen gemiler: mürettebatı yeniden iner.
     for (const p of this.parties) if (p.planetId === planet.def.id && p.phase === 'parked' && !p.empty) this.unloadParty(p, planet)
@@ -12183,13 +12187,15 @@ class Game {
         }
       } else if (onFoot) {
         // Gemini kovalarken indiysen yarıda bırakıp kampa dönmezler: indiğin yere doğru gelmeyi sürdürürler.
-        engaged = !peaceful && (gap < 40 || ((local.alertT ?? 0) > 0 && gap < 260))
+        // İndiğini duyan oba (iniş anında tetikte) gezegenin neresinde olursa olsun sana gelir.
+        const alert = (local.alertT ?? 0) > 0
+        engaged = !peaceful && (gap < 40 || alert)
         if (engaged) local.alertT = Math.max(local.alertT ?? 0, 6)
         // Ağa uzak durur (7–14 birim) ve taş atar; yakına gelirsen geri çekilir.
         if (local.boss && !peaceful) {
-          engaged = gap < 80
+          engaged = gap < 80 || alert
           if (gap < 7) this.slideToward(local.home, vF.copy(local.home).multiplyScalar(2).sub(vA).normalize(), 3.2 * dt, R)
-          else if (gap > 14 && gap < 80) this.slideToward(local.home, vA, 4.5 * dt, R)
+          else if (gap > 14 && (gap < 80 || alert)) this.slideToward(local.home, vA, (gap > 60 ? 9 : 4.5) * dt, R)
           moved = engaged
           local.stoneT = (local.stoneT ?? 2.5) - dt
           if ((local.stoneT ?? 0) <= 0) {
@@ -12201,7 +12207,8 @@ class Game {
             } else local.stoneT = 0.6
           }
         } else if (engaged && gap > 2.5) {
-          this.slideToward(local.home, vA, Math.min(gap - 2.4, 6.5 * dt), R)
+          // Uzaktaysa koşar (gezegenin öbür yüzünden de gelirler).
+          this.slideToward(local.home, vA, Math.min(gap - 2.4, (gap > 60 ? 11 : 6.5) * dt), R)
           moved = true
         } else if (peaceful && gap < 9 && gap > 2.5) local.home.lerp(vA, 1 - Math.exp(-1.5 * dt)).normalize()
         if (!peaceful && !local.boss && gap < 3.1 && local.cool <= 0) {
@@ -14008,12 +14015,14 @@ class Game {
       // Sen gemideyken yıkıldıysa yerdeki ekibin gezegende seni bekler (inince katılır).
       const assault = this.units.filter((u) => u.alive && u.assault)
       if (assault.length) {
-        const at = this.unitLdir.get(assault[0])?.clone() ?? this.toLocal(assault[0].dir, planet, new Vector3())
-        this.stranded.push({ planetId: c.planetId, universe: this.universeId, dir: at, crew: assault.map((u) => ({ kind: u.kind as SettlerKind, hull: u.hull, hullMax: u.hullMax })) })
-        for (const u of assault) u.alive = false
-        this.toast(`Yerdeki ekibin ${c.planetName} üssünü düşürdü! ${assault.length} kişi seni bekliyor; in ve B ile üssünü kur.`)
+        // Olduğu yerde kalırlar ve gemiden görünmeye devam ederler.
+        for (const u of assault) {
+          u.invader = false
+          u.colonyId = ''
+        }
+        this.toast(`Yerdeki ekibin ${c.planetName} üssünü düşürdü! ${assault.length} kişi orada seni bekliyor; in ve B ile üssünü kur.`)
       }
-      const keep = this.units.filter((u) => u.alive && u.squad)
+      const keep = this.units.filter((u) => u.alive && (u.squad || u.assault))
       for (const u of this.units) {
         if (keep.includes(u)) continue
         this.flash.forget(u.root)
@@ -14021,7 +14030,8 @@ class Game {
         this.disposeMats(u.root)
       }
       this.units = keep
-      this.shipGround = null
+      // Gemideyken yerde kalan ekibin görünmeye devam eder (gezegen artık boş: kendi ekibinin alanı).
+      this.shipGround = this.layer === 'ship' && keep.some((u) => u.assault) ? c.planetId : null
     }
     this.detachColony(c)
     delete this.colonies[c.planetId]
@@ -15013,7 +15023,7 @@ class Game {
     for (const s of here) {
       const w = this.worldDir(s.dir, planet, new Vector3())
       for (const m of s.crew) {
-        const dir = this.offsetDir(w, Math.random() * Math.PI * 2, 2 + Math.random() * 3, planet.def.radius, new Vector3())
+        const dir = s.crew.length === 1 ? w.clone() : this.offsetDir(w, Math.random() * Math.PI * 2, 2 + Math.random() * 3, planet.def.radius, new Vector3())
         const u = this.makeUnit(m.kind, this.originId, false, null, planet, dir)
         u.squad = true
         u.hullMax = m.hullMax
@@ -15064,7 +15074,20 @@ class Game {
       if (this.baseFocus.t <= 0 || !this.colonies[this.baseFocus.id]) this.baseFocus = null
     }
     if (this.layer !== 'ship' || this.mode !== 'map') return null
+    // Takip emri saldırıyı bırakır: eşlik gemileri yanına döner.
+    if (this.escortOrder === 'takip') {
+      this.baseFocus = null
+      return null
+    }
     let id = this.baseFocus?.id ?? null
+    // Vurduğun üsten uzaklaştıysan (başka gezegene indin, döndün) eski hedefe kendiliğinden dalmazlar.
+    if (id) {
+      const core = this.coreSpots.find((x) => x.c.planetId === id)
+      if (!core || core.pos.distanceTo(this.pos) > 300) {
+        this.baseFocus = null
+        id = null
+      }
+    }
     if (!id && this.escortOrder === 'saldir') {
       let bd = 260
       for (const sp of this.coreSpots) {
@@ -15083,6 +15106,15 @@ class Game {
     return this.coreSpots.find((x) => x.c.planetId === id) ?? null
   }
   escortAi: { target: Enemy | null; t: number; burst: number; cd: number; side: number; phase: number }[] = []
+  setEscortOrder(o: 'takip' | 'saldir' | 'koru') {
+    this.escortOrder = o
+    // Emir değişince eski hedefler bırakılır (Takip: hemen yanına dönerler).
+    for (const ai of this.escortAi) {
+      ai.target = null
+      ai.t = 0
+    }
+    if (o === 'takip') this.baseFocus = null
+  }
   private updateEscorts(dt: number) {
     if (!this.escorts.length) return
     const show = this.layer === 'ship' && (this.mode === 'map' || this.mode === 'combat')
@@ -15104,6 +15136,8 @@ class Game {
           for (const en of this.enemies) {
             if (!en.alive) continue
             if (this.escortOrder === 'koru' && en.pos.distanceTo(this.pos) > 80) continue
+            // Takip: yanından ayrılmaz, yalnız sana yaklaşanı (90 birim) yerinden vurur.
+            if (this.escortOrder === 'takip' && en.pos.distanceTo(this.pos) > 90) continue
             const d = en.pos.distanceTo(e.position) * (0.7 + Math.random() * 0.6)
             if (d < bd) {
               bd = d
@@ -15125,7 +15159,7 @@ class Game {
         vB.set(Math.cos(a), 0, Math.sin(a))
         vB.addScaledVector(spot.up, -vB.dot(spot.up)).normalize()
         vA.copy(spot.pos).addScaledVector(spot.up, 16 + (i % 3) * 4).addScaledVector(vB, r)
-        if (e.position.distanceToSquared(this.pos) > 400 * 400) e.position.copy(vA)
+        if (e.position.distanceToSquared(this.pos) > 400 * 400) e.position.copy(this.pos)
         else e.position.lerp(vA, 1 - Math.exp(-2.4 * dt))
         vB.subVectors(spot.pos, e.position)
         if (vB.lengthSq() > 1e-4) {
@@ -15149,7 +15183,7 @@ class Game {
         this.spawnShot(true, e.position, vB, (5 + Math.min(10, this.squad.length * 0.4)) * (this.escortOrder === 'saldir' ? 1.25 : 1), 'laser')
         return
       }
-      if (ai.target?.alive && fight) {
+      if (ai.target?.alive && fight && this.escortOrder !== 'takip') {
         // Hedefin çevresinde dalgalı yörünge: yaklaş, yana kay, uzaklaş.
         ai.phase += dt * (0.7 + (i % 3) * 0.15)
         const r = 16 + Math.sin(ai.phase * 0.6) * 8
@@ -15160,7 +15194,8 @@ class Game {
         const spread = this.escortOrder === 'koru' ? 0.55 : 1
         vA.set(slot[0] * spread, slot[1] * spread, slot[2] * spread).applyQuaternion(this.quat).add(this.pos)
       }
-      if (e.position.distanceToSquared(this.pos) > 400 * 400) e.position.copy(vA)
+      // Çok uzakta kaldıysa ışınlanmaz: yanına gelir (seninle birlikte uçar).
+      if (e.position.distanceToSquared(this.pos) > 400 * 400) e.position.copy(this.pos)
       else e.position.lerp(vA, k)
       // Yön: savaşta hedefe, barışta seninle aynı.
       if (ai.target?.alive && fight) {
@@ -15409,23 +15444,77 @@ class Game {
     const id = this.shipGround
     if (!id) return
     const planet = this.planets.find((p) => p.def.id === id)
-    const list = this.units.filter((u) => u.alive && u.colonyId === id && !u.invader && !u.squad)
-    if (planet) this.colonyRoster.set(id, list.map((u) => ({ kind: u.kind as SettlerKind, ldir: this.unitLdir.get(u)?.clone() ?? this.toLocal(u.dir, planet, new Vector3()), hull: u.hull })))
-    // Uzaklaşınca yerde savaşan ekibin kaybolmaz: olduğu yerde bekler, inince sana katılır.
-    const assault = this.units.filter((u) => u.alive && u.assault)
-    if (planet && assault.length) {
-      const at = this.unitLdir.get(assault[0])?.clone() ?? this.toLocal(assault[0].dir, planet, new Vector3())
-      this.stranded.push({ planetId: id, universe: this.universeId, dir: at, crew: assault.map((u) => ({ kind: u.kind as SettlerKind, hull: u.hull, hullMax: u.hullMax })) })
-      for (const u of assault) u.alive = false
-    }
+    const list = this.units.filter((u) => u.alive && u.colonyId === id && !u.invader && !u.squad && !u.assault)
+    if (planet && this.colonies[id]) this.colonyRoster.set(id, list.map((u) => ({ kind: u.kind as SettlerKind, ldir: this.unitLdir.get(u)?.clone() ?? this.toLocal(u.dir, planet, new Vector3()), hull: u.hull })))
+    // Yerdeki ekibin kaybolmaz: her biri olduğu yerde kalır (gemiyle dönünce yine orada görürsün, inince katılır).
+    if (planet) this.strandUnits(this.units.filter((u) => u.alive && u.assault), planet)
     this.shipGround = null
     this.clearGround()
   }
-  /** Gemideyken: odaktaki başka ırk üssünün askerleri yaşar. */
+  /** Yerdeki ekip üyelerini olduğu yerde kayda alır (kişi başı konum) ve sahneden kaldırır. */
+  private strandUnits(list: Unit[], planet: Planet) {
+    for (const u of list) {
+      const at = this.unitLdir.get(u)?.clone() ?? this.toLocal(u.dir, planet, new Vector3())
+      this.stranded.push({ planetId: planet.def.id, universe: this.universeId, dir: at, crew: [{ kind: u.kind as SettlerKind, hull: u.hull, hullMax: u.hullMax }] })
+      u.alive = false
+    }
+  }
+  /** Gezegende bıraktığın ekip üyelerini (mahsur kaydı) olduğu yerlerde canlı birim yapar: gemiden görünürler. */
+  private unstrandHere(planet: Planet, foe: Colony | null) {
+    const here = this.stranded.filter((x) => x.planetId === planet.def.id && x.universe === this.universeId)
+    if (!here.length) return 0
+    this.stranded = this.stranded.filter((x) => !here.includes(x))
+    const hostile = Boolean(foe && !this.mine(foe) && this.hostileToPlayer(foe.owner))
+    let n = 0
+    for (const x of here) {
+      const w = this.worldDir(x.dir, planet, new Vector3())
+      x.crew.forEach((m, i) => {
+        const dir = i === 0 ? w.clone() : this.offsetDir(w, Math.random() * Math.PI * 2, 1 + Math.random() * 2.5, planet.def.radius, new Vector3())
+        const u = this.makeUnit(m.kind, this.originId, false, null, planet, dir)
+        u.hullMax = m.hullMax
+        u.hull = Math.max(1, m.hull)
+        u.assault = true
+        u.invader = hostile
+        u.colonyId = hostile && foe ? foe.planetId : ''
+        this.unitLdir.set(u, this.toLocal(u.dir, planet, new Vector3()))
+        n++
+      })
+    }
+    return n
+  }
+  /** Gemideyken, düşman üssü olmayan bir gezegende bıraktığın ekip: olduğu yerde bekler, gemiden görünür. */
+  private updateOwnGround(planet: Planet, alt: number, dt: number) {
+    const id = planet.def.id
+    if (this.shipGround !== id) {
+      if (this.shipGround) this.stashGround()
+      if (!this.stranded.some((x) => x.planetId === id && x.universe === this.universeId)) return
+      this.clearGround()
+      this.shipGround = id
+    }
+    this.unstrandHere(planet, null)
+    const grow = clamp(1 + alt / 70, 1, 3)
+    for (const u of this.units) {
+      if (!u.alive) continue
+      const ld = this.unitLdir.get(u) ?? this.toLocal(u.dir, planet, new Vector3())
+      this.worldDir(ld, planet, u.dir)
+      u.phase += dt
+      u.root.position.copy(planet.pos).addScaledVector(u.dir, planet.def.radius + 1.05 * grow)
+      const b = this.unitBase.get(u) ?? u.root.scale.x
+      if (!this.unitBase.has(u)) this.unitBase.set(u, b)
+      u.root.scale.setScalar(b * grow)
+      vO2.set(0, 1, 0).addScaledVector(u.dir, -u.dir.y)
+      if (vO2.lengthSq() < 1e-6) vO2.set(1, 0, 0).addScaledVector(u.dir, -u.dir.x)
+      vO2.normalize()
+      vO3.crossVectors(u.dir, vO2).normalize()
+      u.root.quaternion.setFromRotationMatrix(basis.makeBasis(vO3, u.dir, vO2))
+      this.stepRig(u.rig, 0, false, 0)
+    }
+  }
+  /** Gemideyken: odaktaki başka ırk üssünün askerleri (ve orada bıraktığın ekibin) yaşar. */
   private updateShipGround(dt: number) {
     const planet = this.layer === 'ship' ? this.focusPlanet : null
     const c = planet ? this.colonyHere(planet) : null
-    if (!planet || !c || this.mine(c)) {
+    if (!planet) {
       if (this.shipGround) this.stashGround()
       return
     }
@@ -15437,12 +15526,17 @@ class Game {
       if (this.shipGround) this.stashGround()
       return
     }
+    if (!c || this.mine(c)) {
+      this.updateOwnGround(planet, alt, dt)
+      return
+    }
     if (this.shipGround !== c.planetId) {
       if (this.shipGround) this.stashGround()
       this.clearGround()
       this.raiseGarrison(c, planet)
       for (const u of this.units) this.unitLdir.set(u, this.toLocal(u.dir, planet, new Vector3()))
       this.shipGround = c.planetId
+      this.unstrandHere(planet, c)
       this.meetRace(c.owner, `${planet.def.name}: gemiden bir üslerini gördün.`)
     }
     this.groundFireCd = Math.max(0, this.groundFireCd - dt)
@@ -18939,7 +19033,7 @@ class Game {
         return Boolean(game.pickedTarget)
       },
       escortOrder: (o: string) => {
-        game.escortOrder = o as 'takip' | 'saldir' | 'koru'
+        game.setEscortOrder(o as 'takip' | 'saldir' | 'koru')
         return game.escortOrder
       },
       musicState: () => ({ music: Boolean(game.audio.music), on: game.audio.musicOn }),

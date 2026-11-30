@@ -92,7 +92,8 @@ const sAfter = await S(() => window.__sessiz.squadInfo())
 const cAfter = (await S((id) => window.__sessiz.colonyOf(id), free)) ?? { pop: 0 }
 if (!(await S((id) => window.__sessiz.colonyOf(id), free))) errors.push('own colony missing for the boarding test')
 const strand = await S((id) => window.__sessiz.strandedOn(id), free)
-const after = sAfter.ship + Math.floor(cAfter.pop) + strand
+const seenGround = (await S(() => window.__sessiz.assaultInfo())).n
+const after = sAfter.ship + Math.floor(cAfter.pop) + strand + seenGround
 console.log('boarding overflow', { cap, squad: sq0, ship: sAfter.ship, pop: cAfter.pop, strand, before, after })
 if (after < before) errors.push(`people vanished when lifting off alone (${before} -> ${after})`)
 if (cAfter.pop > cap + 0.01) errors.push(`base over capacity ${cAfter.pop}/${cap}`)
@@ -101,6 +102,7 @@ if (!(sAfter.ship > 0)) errors.push('overflow did not board with you')
 // 4) Eşlik gemileri vurduğun üsse dalar.
 if (homePost) {
   await S((id) => window.__sessiz.flyTo(id, 60), homePost.id)
+  await S(() => window.__sessiz.escortOrder('saldir'))
   const sp = await S((id) => window.__sessiz.escortSpotNow(id), homePost.id)
   console.log('escort base spot dist', sp)
   if (sp == null) errors.push('escorts have no base target after you hit the base')
@@ -122,7 +124,7 @@ if (homePost) {
   for (let i = 0; i < 4; i++) await S(() => window.__sessiz.stepWorld(600))
   const a1 = await S(() => window.__sessiz.assaultInfo())
   console.log('assault while in ship', JSON.stringify(a1))
-  if (!(a1.n > 0 || !(await S((id) => window.__sessiz.colonyOf(id), homePost.id)))) errors.push('ground squad gone while you were in the ship')
+  if (!(a1.n > 0)) errors.push('ground squad must stay visible while you are in the ship (also after the base falls)')
   if (a1.n >= a0.n && a1.defs >= a0.defs) errors.push('no ground fight while you were in the ship')
   await S(() => window.__sessiz.landHere())
   await page.waitForTimeout(400)
