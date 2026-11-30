@@ -68,6 +68,6 @@ export const CHARACTER: Record<OriginId, { kind: Temper; tempo: number; blurb: s
   k218: { kind: 'tüccar', tempo: 24, blurb: 'Sakin ve zengin; dalga yükselince sert vurur.' },
   kepler186: { kind: 'yayılmacı', tempo: 21, blurb: 'Kökleri sabırla her gezegene uzanır.' },
   gliese: { kind: 'saldırgan', tempo: 22, blurb: 'Yalnız güçlüler konuşur: sürekli savaş arar.' },
-  kepler452: { kind: 'yayılmacı', tempo: 22, blurb: 'Kadim ve hırslı: galaksiyi tacına katmak ister.' },
+  kepler452: { kind: 'saldırgan', tempo: 18, blurb: 'Kadim ve hırslı: savaştığı ırkın yan kolonilerinden ana üssüne kadar her şeyini alır, kökünden kazır.' },
   tombis: { kind: 'savunmacı', tempo: 25, blurb: 'Yurduna bağlı; gülerek savunur, kuzenlerine yaslanır.' },
 }

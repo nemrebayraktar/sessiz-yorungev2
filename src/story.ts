@@ -167,6 +167,7 @@ export type QuestId =
   | 'squad'
   | 'aa'
   | 'capture'
+  | 'border'
   | 'avlu'
   | 'free'
 
@@ -312,8 +313,24 @@ export const QUESTS: QuestText[] = [
     touch: 'Gemine yürü, Geliştir: bir yuva seç ve iki parçadan birini tak.',
   },
   {
+    id: 'aa',
+    chapter: 'Bölüm 4 · İlk işgal',
+    title: 'Hava savunmasını kır: {target}',
+    story: 'Rakibin senin sisteminde küçük bir karakolu var: önce onu temizle, sonra komşulara açıl. Düşman üslerinin camgöbeği halkalı hava savunma taretleri yaklaşan gemiyi vurur, seni de. Ekibini indirmeden önce yörüngeden ateş ederek onları düşür.',
+    hint: '◆ hedef üssün üstünde uç; camgöbeği halkalı taretlere ateş et. Can azalırsa menzilden (~130) çık, kalkan dolsun.',
+    touch: '◆ hedef üssün üstünde uç; camgöbeği halkalı taretlere ateş et. Can azalırsa uzaklaş, kalkan dolsun.',
+  },
+  {
+    id: 'capture',
+    chapter: 'Bölüm 4 · İlk işgal',
+    title: 'Rakibin karakolunu düşür: {target}',
+    story: 'Karakolu savunmacıları ve taretleri bekler. Hepsini düşürürsen ya da çekirdeği yıkarsan (yumrukla ya da gemiden) üs patlar ve boşalır; sonra B ile o gezegene kendi üssünü kurarsın. Bu karakol küçük: ilk işgalin için biçilmiş kaftan.',
+    hint: 'Ekibinle (K) düşman gezegenine in; kara taretlerini ve savunmacıları yen. Kayıpları kışlada yerine koy: Y → Asker eğit.',
+    touch: 'Ekibinle düşman gezegenine in; kara taretlerini ve savunmacıları yen. Kayıpları kışlada yerine koy: Emir → Asker eğit.',
+  },
+  {
     id: 'gate',
-    chapter: 'Bölüm 4 · Komşular',
+    chapter: 'Bölüm 5 · Komşular',
     title: 'Solucan deliğinden geç: {target}',
     story: 'Dönen mor girdap ve çevresindeki altı direk: solucan deliği (eşik). Her eşik başka bir sisteme açılır; hepsi sonunda galaksinin ortasındaki kara deliğe, Sessiz Avlu\'ya bağlanır. Sol üstteki Harita düğmesi bütün yolları gösterir. Dikkat: başka sistemde çok daha çabuk görünür olursun.',
     hint: '◆ işaretindeki solucan deliğine dal.',
@@ -321,27 +338,19 @@ export const QUESTS: QuestText[] = [
   },
   {
     id: 'meet',
-    chapter: 'Bölüm 4 · Komşular',
+    chapter: 'Bölüm 5 · Komşular',
     title: 'Bir türle konuş',
     story: 'Her filo düşman değil. Barış, ticaret, haraç ya da savaş: seçimlerin ilişkileri kalıcı olarak değiştirir.',
     hint: 'Bir filoyla karşılaşınca seçeneklerden birini seç ya da O ile Diplomasi panelini aç.',
     touch: 'Bir filoyla karşılaşınca seçeneklerden birini seç ya da Diplomasi düğmesine bas.',
   },
   {
-    id: 'aa',
-    chapter: 'Bölüm 5 · İşgal',
-    title: 'Hava savunmasını kır: {target}',
-    story: 'Düşman üslerinin camgöbeği halkalı hava savunma taretleri yaklaşan gemiyi vurur, seni de. Ekibini indirmeden önce yörüngeden ateş ederek onları düşür.',
-    hint: '◆ hedef üssün üstünde uç; camgöbeği halkalı taretlere ateş et. Can azalırsa menzilden (~130) çık, kalkan dolsun.',
-    touch: '◆ hedef üssün üstünde uç; camgöbeği halkalı taretlere ateş et. Can azalırsa uzaklaş, kalkan dolsun.',
-  },
-  {
-    id: 'capture',
-    chapter: 'Bölüm 5 · İşgal',
-    title: 'Bir düşman üssünü ele geçir: {target}',
-    story: 'Düşman üssü tüm savunmacılarıyla bekler. Hepsini ve taretlerini düşürürsen üs teslim olur ve senin olur. Çekirdeği yıkarsan da (yumrukla ya da gemiden) adım tamamlanır; boş gezegene kendi karakolunu kurarsın. Herhangi bir düşman üssü sayılır.',
-    hint: 'Ekibinle (K) düşman gezegenine in; kara taretlerini ve savunmacıları yen. Kayıpları kışlada yerine koy: Y → Asker eğit.',
-    touch: 'Ekibinle düşman gezegenine in; kara taretlerini ve savunmacıları yen. Kayıpları kışlada yerine koy: Emir → Asker eğit.',
+    id: 'border',
+    chapter: 'Bölüm 5 · Komşular',
+    title: 'Sınır karakolunu al: {target}',
+    story: 'Rakibin yurdunda, ana üssünden uzak küçük bir sınır karakolu var: az asker, tek taret. Ana üsse saldırmadan önce buradan başla; ana üs kalabalıktır, güçlenince gelirsin.',
+    hint: '◆ işaretindeki karakola uç; hava taretini gemiden vur, ekibinle (K) in ve 6 ile Saldır emri ver. Eşlik gemilerin de üsse ateş eder.',
+    touch: '◆ işaretindeki karakola uç; hava taretini gemiden vur, ekibinle in ve Saldır emri ver. Eşlik gemilerin de üsse ateş eder.',
   },
   {
     id: 'avlu',

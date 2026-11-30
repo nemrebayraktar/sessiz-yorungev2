@@ -206,6 +206,8 @@ export type Colony = {
   waveN?: number
   /** Eğitim karakolu: rakip ırkın senin sistemindeki küçük üssü (yardım çağırmaz, sefer/filo çıkarmaz). */
   tutorialPost?: boolean
+  /** Rakibin yurdundaki küçük sınır karakolu (ilk dış işgal görevi). */
+  borderPost?: boolean
 }
 
 export type ColonyOrder = 'serbest' | 'on' | 'arka' | 'hucum'
@@ -232,6 +234,8 @@ export type Unit = {
   invader: boolean // saldıran mı, yerleşimci mi
   /** Vurulan gemiden gezegene düşen yaralı mürettebat (oyuncuyu arar). */
   fallen?: boolean
+  /** Sen gemiye binince düşman üssünün gezegeninde kalıp saldırıyı sürdüren ekip üyesi. */
+  assault?: boolean
   /** İnişi fark edip oyuncuyu karşılamaya koşan asker. */
   hunter?: boolean
   /** Peşinden gezegene inen düşman gemisinin mürettebatı (çıkarma grubunun kimliği). */

@@ -29,7 +29,7 @@ if (!man || man.icons?.length < 2) errors.push('manifest missing/invalid')
 
 // 1) Öğretici zincir sırası (evden başlar: yürü, kaz, savun, ekip; sonra Ay ve kendi sistemin).
 const ids = await S(() => window.__sessiz.questIds())
-const want = ['walk', 'mine', 'fortify', 'squad', 'fly', 'land', 'clear', 'outpost', 'silent', 'scan', 'orbit', 'outpost2', 'order', 'wave', 'airdef', 'upgrade', 'gate', 'meet', 'aa', 'capture', 'avlu', 'free']
+const want = ['walk', 'mine', 'fortify', 'squad', 'fly', 'land', 'clear', 'outpost', 'silent', 'scan', 'orbit', 'outpost2', 'order', 'wave', 'airdef', 'upgrade', 'aa', 'capture', 'gate', 'meet', 'border', 'avlu', 'free']
 if (ids.join() !== want.join()) errors.push(`quest chain ${ids.join()}`)
 
 // 2) Kaynak toplama: Ay'da yatağa yürü ve kaz → 'mine' görevi biter, 'fortify' gelir.

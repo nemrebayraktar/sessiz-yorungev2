@@ -1061,3 +1061,11 @@ body.foot-hud .bars .track.shield {
 .up-repair button { width: 100%; }
 
 body.fin-giant #cine-skip { display: none; }
+
+/* Biniş paneli: kalabalık ekipte de Bin ve kalk düğmesi her zaman görünür (liste kendi içinde kayar). */
+#boarding .panel { width: min(620px, 100%); max-height: 94vh; max-height: 94dvh; overflow: hidden; gap: 8px; }
+#boarding .panel h2 { font-size: clamp(22px, 3.2vw, 34px); line-height: 1.05; margin: 0; }
+#boarding .panel .fine { margin: 0; }
+#boarding .board-list { flex: 1 1 auto; min-height: 90px; max-height: none; margin: 4px 0; }
+#boarding #board-go, #boarding #board-x, #boarding .enc-grid, #boarding #board-abandon, #boarding #board-left { flex: 0 0 auto; }
+#boarding #board-left.warn { color: #ffcf7a; }

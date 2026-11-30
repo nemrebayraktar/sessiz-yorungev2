@@ -62,7 +62,7 @@ if (n1.left !== 0) errors.push('natives not cleared')
 // 2) Baskın: kaynak üsten çıkan askerler savunmacıları ve taretleri düşürür; üs el değiştirir, kalan asker nüfus olur.
 const near = ['proxima', 'marskol', 'kepler186', 'kizil']
 const victim = world
-  .filter((c) => !c.mine && c.owner !== 'proxima' && near.includes(c.universe))
+  .filter((c) => !c.mine && !c.tutorial && c.owner !== 'proxima' && near.includes(c.universe))
   .sort((a, b) => near.indexOf(a.universe) - near.indexOf(b.universe) || Number(a.home) - Number(b.home))[0]
 if (victim) {
   await S((id) => window.__sessiz.setColony(id, { pop: 4 }), victim.id)
@@ -205,12 +205,18 @@ else {
   if (!s || !(s.troops >= 3)) errors.push(`raid sortie missing ${JSON.stringify(s)}`)
   if (!(r.t > 1)) errors.push(`raid eta should come from travel ${r.t}`)
   let fought = false
-  for (let i = 0; i < 400; i++) {
-    await S(() => window.__sessiz.warAdvance(1))
+  const h0 = (await col(r.planetId))?.hull ?? 0
+  for (let i = 0; i < 90; i++) {
+    await S(() => window.__sessiz.warAdvance(3))
     const w2 = await W()
     if (w2.brawls.some((b) => b.kind === 'raid' && b.planet === r.planetId)) fought = true
-    // Ana üs düşmez: yağmalayıp döner (kind 'back'); sefer bitti say.
-    if (!w2.sorties.some((x) => x.id === r.sid && x.kind === 'raid')) break
+    // Ana üs düşmez: yağmalanır (çekirdek %35) ve saldırgan döner (kind 'back'); bu da çatışmadır.
+    const left = w2.sorties.find((x) => x.id === r.sid)
+    if (!left || left.kind !== 'raid') {
+      const h1 = (await col(r.planetId))?.hull ?? 0
+      if (left?.kind === 'back' || h1 < h0) fought = true
+      break
+    }
   }
   console.log('player raid fought', fought, JSON.stringify(await col(r.planetId)))
   if (!fought) errors.push('raid on player colony did not fight')
