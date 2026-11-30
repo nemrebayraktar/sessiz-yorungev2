@@ -22,6 +22,9 @@ import {
   Raycaster,
   Vector3,
   type Material,
+  SRGBColorSpace,
+  TextureLoader,
+  type Texture,
 } from 'three'
 import type { Rig, RigStyle } from './meshes'
 
@@ -44,6 +47,8 @@ export type CreatureForm =
   | 'gariban'
   | 'garibanBoss'
   | 'cherub'
+  | 'goldKey'
+  | 'goldKeyBoss'
 
 export type CreatureLook = {
   id: string
@@ -1335,6 +1340,72 @@ function cherub(look: CreatureLook): Parts {
   return p
 }
 
+/* Altın Anahtarlar: yalnız Jüpiter'de yaşayan yerli tür. Yüzlü altın bir anahtar: yuvarlak başında yüz, ucunda
+   delik, gövdesi anahtar sapı, altında dişler. Küçükleri sürü hâlinde zıplar, Büyük Anahtar süzülür. */
+let keyFaceTex: Texture | null = null
+function keyFace() {
+  if (!keyFaceTex) {
+    keyFaceTex = new TextureLoader().load('tex/jupiter/key-face.png')
+    keyFaceTex.colorSpace = SRGBColorSpace
+  }
+  return keyFaceTex
+}
+function goldKeyParts(k: number): Parts {
+  const p = frame()
+  const gold = mat(0xd9a63a, { metal: 0.85, rough: 0.3, glow: 0.12 })
+  const deep = mat(0xa8781e, { metal: 0.8, rough: 0.35 })
+  // Baş: kalın altın disk, iki yüzünde yüz; tepede halka deliği.
+  const bow = part(cached('keyBow', () => new CylinderGeometry(0.46, 0.46, 0.16, 30)), gold, 0, 0.12, 0)
+  bow.rotation.x = Math.PI / 2
+  const faceM = new MeshStandardMaterial({ map: keyFace(), transparent: true, alphaTest: 0.4, metalness: 0.35, roughness: 0.45, emissive: 0xffffff, emissiveMap: keyFace(), emissiveIntensity: 0.22 })
+  const front = part(cached('keyFace', () => new CircleGeometry(0.43, 30)), faceM, 0, 0.12, 0.083)
+  const back = part(cached('keyFace', () => new CircleGeometry(0.43, 30)), faceM, 0, 0.12, -0.083)
+  back.rotation.y = Math.PI
+  const ring = part(cached('keyRing', () => new TorusGeometry(0.13, 0.055, 8, 18)), gold, 0, 0.62, 0)
+  const rim = part(cached('keyRim', () => new TorusGeometry(0.46, 0.035, 8, 30)), deep, 0, 0.12, 0)
+  p.head.add(bow, front, back, ring, rim)
+  p.head.position.set(0, 1.12, 0)
+  // Sap ve dişler.
+  const neck = part(cyl(0.1, 0.12, 0.12, 12), deep, 0, 0.98, 0)
+  const shaft = part(box(0.16, 0.66, 0.1), gold, 0, 0.6, 0)
+  const t1 = part(box(0.2, 0.1, 0.09), gold, 0.15, 0.4, 0)
+  const t2 = part(box(0.14, 0.09, 0.09), gold, 0.13, 0.28, 0)
+  const t3 = part(box(0.22, 0.1, 0.09), gold, 0.16, 0.16, 0)
+  const groove = part(box(0.04, 0.5, 0.11), deep, -0.03, 0.62, 0)
+  p.hips.add(neck, shaft, t1, t2, t3, groove)
+  // Küçük altın ayaklar ve kollar (yürür, vurur).
+  const foot = (x: number) => part(box(0.12, 0.14, 0.16), deep, x, -0.07, 0.02)
+  p.legL.position.set(-0.08, 0.16, 0)
+  p.legR.position.set(0.08, 0.16, 0)
+  p.legL.add(foot(0))
+  p.legR.add(foot(0))
+  const arm = () => part(box(0.07, 0.3, 0.07), gold, 0, -0.15, 0)
+  p.armL.position.set(-0.13, 0.82, 0)
+  p.armR.position.set(0.13, 0.82, 0)
+  p.armL.add(arm())
+  p.armR.add(arm())
+  p.hips.scale.setScalar(k)
+  p.wiggle.push(ring)
+  return p
+}
+function goldKey(_look: CreatureLook): Parts {
+  return goldKeyParts(1)
+}
+function goldKeyBoss(_look: CreatureLook): Parts {
+  const p = goldKeyParts(1.35)
+  p.head.scale.setScalar(1.35)
+  p.head.position.multiplyScalar(1.35)
+  // Büyük Anahtar: başının çevresinde altın taç dişleri.
+  const gold = mat(0xf2c24a, { metal: 0.9, rough: 0.2, glow: 0.3 })
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2
+    const spike = part(cone(0.05, 0.16, 4), gold, Math.cos(a) * 0.5, 0.12 + Math.sin(a) * 0.5, 0)
+    spike.rotation.z = a - Math.PI / 2
+    p.head.add(spike)
+  }
+  return p
+}
+
 const BUILDERS: Record<CreatureForm, (look: CreatureLook) => Parts> = {
   astronaut,
   colonist,
@@ -1350,6 +1421,8 @@ const BUILDERS: Record<CreatureForm, (look: CreatureLook) => Parts> = {
   gariban,
   garibanBoss,
   cherub,
+  goldKey,
+  goldKeyBoss,
 }
 
 /** Tür görünümünden yürüyen bir gövde kurar. Ayaklar kökün `FEET` kadar altındadır. */

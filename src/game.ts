@@ -40,6 +40,8 @@ import {
   TorusGeometry,
   SpriteMaterial,
   SRGBColorSpace,
+  TextureLoader,
+  PlaneGeometry,
   UnsignedIntType,
   Vector2,
   Vector3,
@@ -128,7 +130,7 @@ import { SAVE_VERSION, readGame, writeGame, type SavedColony, type SavedGame, ty
 import { buildLandmark, dressPlanet, planetLook, planetYield, scatterDeposits, scatterFeatures, spinLandmark, tickPlanet, type Deposit, type Feature, type PlanetLook } from './planets'
 import { SHIP_STYLE, setShipHalos, spinShip } from './ships'
 import { QUESTS, RACE_STORY, PROLOGUE, EPILOGUE, SYSTEM_LORE, planetLore, type QuestText, type QuestId } from './story'
-import { CHERUB_LOOK, GARIBAN_BOSS_LOOK, GARIBAN_LOOK, factionName, footTrait, nativeLook, originLook, setHumanGender, setVillagesOpen } from './species'
+import { CHERUB_LOOK, GARIBAN_BOSS_LOOK, GARIBAN_LOOK, KEY_BOSS_LOOK, factionName, footTrait, nativeLook, originLook, setHumanGender, setVillagesOpen } from './species'
 import { skillOf } from './skills'
 import { Fx } from './fx'
 import { SLOTS, nextOptions, partById, sumMods, tierCost, type Cost, type Part } from './parts'
@@ -6798,6 +6800,54 @@ class Game {
     }
   }
 
+  /** Jüpiter savaş anıtı: kaide üstünde iki portre (oyuncunun eklediği fotoğraflar), ortada altın anahtar heykeli.
+   *  İnsan boyunun 2–3 katı: ne kaybolacak kadar küçük ne manzarayı kapatacak kadar büyük. */
+  private buildMonument() {
+    const m = new Group()
+    m.name = 'monument'
+    const stone = new MeshStandardMaterial({ color: 0x6f665a, roughness: 0.9, flatShading: true })
+    const dark = new MeshStandardMaterial({ color: 0x3e3830, roughness: 0.85, flatShading: true })
+    const gold = new MeshStandardMaterial({ color: 0xd9a63a, metalness: 0.85, roughness: 0.3, emissive: 0x3a2808, emissiveIntensity: 0.4 })
+    const add = (o: Mesh, x: number, y: number, z: number) => {
+      o.position.set(x, y, z)
+      m.add(o)
+      return o
+    }
+    // Basamaklı kaide.
+    add(new Mesh(new BoxGeometry(10.5, 0.6, 3.4), dark), 0, -0.1, 0)
+    add(new Mesh(new BoxGeometry(9.6, 0.7, 2.6), stone), 0, 0.55, 0)
+    const loader = new TextureLoader()
+    const frame = (file: string, w: number, h: number, x: number) => {
+      const tex = loader.load(file)
+      tex.colorSpace = SRGBColorSpace
+      const cy = 0.9 + 0.5 + h / 2
+      // Taş dikme, altın çerçeve, fotoğraf (iki yüzü de görünür).
+      add(new Mesh(new BoxGeometry(w + 0.7, h + 0.7, 0.5), stone), x, cy, -0.05)
+      for (const [fx, fy, fw, fh] of [
+        [0, h / 2 + 0.17, w + 0.5, 0.16],
+        [0, -h / 2 - 0.17, w + 0.5, 0.16],
+        [w / 2 + 0.17, 0, 0.16, h + 0.5],
+        [-w / 2 - 0.17, 0, 0.16, h + 0.5],
+      ] as const)
+        add(new Mesh(new BoxGeometry(fw, fh, 0.14), gold), x + fx, cy + fy, 0.24)
+      const photo = new MeshStandardMaterial({ map: tex, roughness: 0.6, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.35 })
+      add(new Mesh(new PlaneGeometry(w, h), photo), x, cy, 0.215)
+      const backPhoto = add(new Mesh(new PlaneGeometry(w, h), photo), x, cy, -0.315)
+      backPhoto.rotation.y = Math.PI
+      add(new Mesh(new BoxGeometry(0.5, 0.5, 0.5), dark), x, 0.95 + 0.25, 0)
+    }
+    frame('tex/jupiter/anit-1.jpg', 3.6, 2.7, -2.5)
+    frame('tex/jupiter/anit-2.jpg', 2.1, 3.0, 2.4)
+    // Ortada altın anahtar heykeli.
+    const key = buildCreature(KEY_BOSS_LOOK)
+    key.root.scale.setScalar(1.25)
+    key.root.position.set(0, 0.9 + 1.05 * 1.25, 0.6)
+    m.add(key.root)
+    // Altın plaket.
+    add(new Mesh(new BoxGeometry(3.2, 0.42, 0.08), gold), 0, 0.6, 1.33)
+    return m
+  }
+
   private buildVillage(def: PlanetDef, mesh: Group) {
     const g = new Group()
     g.scale.setScalar(1 / def.radius)
@@ -6831,6 +6881,21 @@ class Game {
         rigs.push(rig)
         g.add(rig.root)
       }
+    }
+    if (def.id === 'jupiter' && huts.length) {
+      // Savaş anıtı: Altın Anahtarların kampının 18 birim yanında, yüzü kampa dönük.
+      const camp = huts[Math.abs(hashSeed(def.id)) % huts.length]
+      const side = new Vector3(0, 1, 0).cross(camp)
+      if (side.lengthSq() < 1e-4) side.set(1, 0, 0)
+      side.normalize()
+      const up = camp.clone().applyAxisAngle(side, 18 / def.radius).normalize()
+      const face = camp.clone().addScaledVector(up, -camp.dot(up)).normalize()
+      const x = new Vector3().crossVectors(up, face).normalize()
+      const mon = this.buildMonument()
+      mon.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(x, up, face))
+      mon.position.copy(up).multiplyScalar(def.radius - 0.1)
+      g.userData.monument = up.clone()
+      g.add(mon)
     }
     g.userData.rigs = rigs
     g.userData.huts = huts
@@ -10882,11 +10947,11 @@ class Game {
     const camp = this.campOf(planet, new Vector3())
     const campW = this.worldDir(camp, planet, new Vector3())
     // Gariban gezegenlerinde Ağa (reis) da vardır; ilk yerli odur.
-    const agas = look.id === 'gariban' && !friendly ? this.agaLeftOf(planet.def.id) : 0
+    const agas = (look.id === 'gariban' || look.id === 'anahtar') && !friendly ? this.agaLeftOf(planet.def.id) : 0
     const R = planet.def.radius
     for (let i = 0; i < count; i++) {
       const boss = i < agas
-      const rig = buildCreature(boss ? GARIBAN_BOSS_LOOK : look)
+      const rig = buildCreature(boss ? (look.id === 'anahtar' ? KEY_BOSS_LOOK : GARIBAN_BOSS_LOOK) : look)
       const base = rig.root.scale.x * (boss ? 1.25 : 0.94 + (i % 3) * 0.06)
       rig.root.scale.setScalar(base)
       const axis = new Vector3(1, 0, 0).cross(campW)
@@ -12115,7 +12180,7 @@ class Game {
       } else if (s.target === 'ship') {
         if (this.layer === 'ship' && this.pos.distanceTo(s.mesh.position) < 7) {
           this.hurtPlayer(3)
-          this.toast('Garibanlar yerden taş atıyor! Alçaktan geçme ya da in ve Ağalarını yen.')
+          this.toast(this.focusPlanet?.def.id === 'jupiter' ? 'Altın Anahtarlar yerden taş atıyor! Alçaktan geçme ya da in ve Büyük Anahtar\'ı yen.' : 'Garibanlar yerden taş atıyor! Alçaktan geçme ya da in ve Ağalarını yen.')
         }
       } else if (s.target.alive && s.planet && s.target.root.position.distanceTo(s.to) < 3) {
         this.hitUnit(s.target, 4, s.target.dir, s.planet, false, 'local', 'Ağa taşı')
@@ -14301,9 +14366,10 @@ class Game {
         if (quiet) {
           // Başka bir ırkın askerleri düşürdü: sana ödül ve duyuru yok.
         } else if (left === 0) {
-          this.skillBanner('Gariban Ağası düştü', 'Reisleri yenilince kalan Garibanların yüreği ağzına geldi: daha az can, daha zayıf vuruş.', 0xffc060, 4)
+          if (planet.def.id === 'jupiter') this.skillBanner('Büyük Anahtar düştü', 'Reisleri yenilince küçük anahtarların altını söndü: daha az can, daha zayıf vuruş.', 0xffc060, 4)
+          else this.skillBanner('Gariban Ağası düştü', 'Reisleri yenilince kalan Garibanların yüreği ağzına geldi: daha az can, daha zayıf vuruş.', 0xffc060, 4)
           for (const l of this.locals) if (l.alive && !l.friendly) l.hull = Math.min(l.hull, 8)
-        } else this.toast(`Bir Ağa düştü; ${left} Ağa daha var.`)
+        } else this.toast(planet.def.id === 'jupiter' ? `Bir Büyük Anahtar düştü; ${left} tane daha var.` : `Bir Ağa düştü; ${left} Ağa daha var.`)
       }
       if (this.locals.every((l) => !l.alive)) {
         this.cleared.add(planet.def.id)
@@ -15493,11 +15559,36 @@ class Game {
     }
     this.unstrandHere(planet, null)
     const grow = clamp(1 + alt / 70, 1, 3)
+    const R = planet.def.radius
     for (const u of this.units) {
       if (!u.alive) continue
       const ld = this.unitLdir.get(u) ?? this.toLocal(u.dir, planet, new Vector3())
       this.worldDir(ld, planet, u.dir)
       u.phase += dt
+      u.cool = Math.max(0, u.cool - dt)
+      // Yerliler (Gariban, Ağa) yakındaysa ekibin onlarla savaşır: sen gemiden izlerken de.
+      let prey: Local | null = null
+      let pd = 45
+      for (const l of this.locals) {
+        if (!l.alive || l.friendly) continue
+        const d = this.arc(u.dir, l.home, R)
+        if (d < pd) {
+          pd = d
+          prey = l
+        }
+      }
+      if (prey) {
+        if (pd > 2.6) {
+          this.slideToward(u.dir, prey.home, Math.min(pd - 2.4, u.spec.speed * dt), R)
+          this.toLocal(u.dir, planet, ld)
+          this.unitLdir.set(u, ld)
+        } else if (u.cool <= 0) {
+          u.cool = u.spec.cool ?? 1.1
+          u.attack = 0.3
+          this.hitLocal(prey, u.spec.dmg, planet, u.dir, 'unit', true)
+        }
+        u.attack = Math.max(0, u.attack - dt)
+      }
       u.root.position.copy(planet.pos).addScaledVector(u.dir, planet.def.radius + 1.05 * grow)
       const b = this.unitBase.get(u) ?? u.root.scale.x
       if (!this.unitBase.has(u)) this.unitBase.set(u, b)
@@ -15506,8 +15597,15 @@ class Game {
       if (vO2.lengthSq() < 1e-6) vO2.set(1, 0, 0).addScaledVector(u.dir, -u.dir.x)
       vO2.normalize()
       vO3.crossVectors(u.dir, vO2).normalize()
+      if (prey) {
+        vO2.copy(prey.home).addScaledVector(u.dir, -prey.home.dot(u.dir))
+        if (vO2.lengthSq() > 1e-8) {
+          vO2.normalize()
+          vO3.crossVectors(u.dir, vO2).normalize()
+        }
+      }
       u.root.quaternion.setFromRotationMatrix(basis.makeBasis(vO3, u.dir, vO2))
-      this.stepRig(u.rig, 0, false, 0)
+      this.stepRig(u.rig, prey && pd > 2.6 ? u.spec.speed * 0.6 : 0, false, u.attack)
     }
   }
   /** Gemideyken: odaktaki başka ırk üssünün askerleri (ve orada bıraktığın ekibin) yaşar. */
@@ -16249,6 +16347,28 @@ class Game {
             this.feed('◈', `Hava savunman tependeki ${factionName(st.owner)} gemisini düşürdü`, 'good')
             if (!st.ships.length) this.strafe = null
           }
+          continue
+        }
+        // Seninle it dalaşına girmiş (peşindeki) gemiler de hedef: üssünün üstüne çekersen taretler onları vurur.
+        let eTarget: Enemy | null = null
+        if (this.enemies.length && (!this.combatFaction || this.hostileToPlayer(this.combatFaction))) {
+          for (const e of this.enemies) {
+            if (!e.alive) continue
+            if (ground && e.pos.distanceTo(planet.pos) - planet.def.radius > 120) continue
+            const d = e.pos.distanceTo(pos)
+            if (d < bd) {
+              bd = d
+              eTarget = e
+            }
+          }
+        }
+        if (eTarget) {
+          const lvl = t.lvl ?? 1
+          t.cool = (1.1 / (1 + 0.25 * (lvl - 1))) * (c.posture === 'savunma' ? 0.8 : 1) * (ground ? 1.6 : 1)
+          this.tracers.fire(pos, eTarget.pos, ground ? 0xffc36a : 0x6af0ff, 0.25, 0.2)
+          this.fx.flash(eTarget.pos, 0x6af0ff, 2.2, 0.18)
+          if (this.pos.distanceTo(pos) < 200) this.audio.turret(true, 0.5)
+          this.hurtEnemy(eTarget, (ground ? 9 : 16) * turretLvlMul(lvl))
           continue
         }
         if (!target) continue
@@ -17871,7 +17991,7 @@ class Game {
     for (const u of this.units) {
       // Garibanlar gezegenlerine inen herkese saldırır: karakol askerleri, peşinden inen mürettebat, düşen yaralılar,
       // ekibin; kendi soylarına (aynı görünüşteki yerliler) dokunmazlar.
-      if (!u.alive || !(u.raider || u.chaser || u.fallen || u.squad || u.brawl || (u.invader && planet && !this.colonyHere(planet)))) continue
+      if (!u.alive || !(u.raider || u.chaser || u.fallen || u.squad || u.assault || u.brawl || (u.invader && planet && !this.colonyHere(planet)))) continue
       if (originLook(u.faction).id === kin) continue
       const d = this.arc(u.dir, local.home, R)
       if (d < bd) {
@@ -18320,8 +18440,12 @@ class Game {
         for (const c of Object.values(game.colonies)) if (c && game.mine(c)) for (const t of c.turrets) if ((t.kind ?? 'kara') !== kind) t.alive = false
         return true
       },
+      enemyHp: () => ({ n: game.enemies.filter((e) => e.alive).length, hp: Math.round(game.enemies.reduce((a, e) => a + (e.alive ? Math.max(0, e.hull) + Math.max(0, e.shield) : 0), 0)) }),
       fleetNearMe: (fac: string, n: number, off = 30) => {
-        const at = game.pos.clone().add(new Vector3(off, 0, 0))
+        // Gezegenden dışarı doğru (gezegenin içine düşmesin).
+        const pl = game.focusPlanet
+        const out = pl ? game.pos.clone().sub(pl.pos).normalize() : new Vector3(1, 0, 0)
+        const at = game.pos.clone().addScaledVector(out, off)
         const f = game.spawnFleet(n, 1, at, 'patrol')
         f.faction = fac as OriginId
         f.talked = true
@@ -18494,6 +18618,37 @@ class Game {
         if (!pl) return null
         const me = game.pos.clone().sub(pl.pos).normalize()
         return { planet: pl.def.id, layer: game.layer, d: game.locals.filter((l) => l.alive).map((l) => Math.round(Math.acos(Math.max(-1, Math.min(1, l.home.dot(me)))) * pl.def.radius)) }
+      },
+      localForms: () => ({ forms: [...new Set(game.locals.filter((l) => l.alive).map((l) => l.root.userData.form as string))], n: game.locals.filter((l) => l.alive).length }),
+      monumentTex: () => {
+        const planet = game.planets.find((p) => p.def.id === 'jupiter')
+        const mon = planet?.village?.getObjectByName('monument')
+        let loaded = 0
+        mon?.traverse((o) => {
+          const m = (o as Mesh).material as MeshStandardMaterial | undefined
+          if (m?.map?.image && (m.map.image as HTMLImageElement).width > 0 && (o as Mesh).geometry?.type === 'PlaneGeometry') loaded++
+        })
+        return { loaded: loaded / 2 }
+      },
+      monumentView: (alt = 6, back = 16) => {
+        const planet = game.planets.find((p) => p.def.id === 'jupiter')
+        const up0 = planet?.village?.userData.monument as Vector3 | undefined
+        if (!planet || !up0) return null
+        const up = game.worldDir(up0, planet, new Vector3())
+        const mon = planet.village?.getObjectByName('monument')
+        const face = new Vector3(0, 0, 1)
+        if (mon) mon.getWorldQuaternion(new Quaternion()).copy(mon.getWorldQuaternion(new Quaternion()))
+        if (mon) face.applyQuaternion(mon.getWorldQuaternion(new Quaternion())).normalize()
+        const at = planet.pos.clone().addScaledVector(up, planet.def.radius + 3)
+        game.mode = 'map'
+        game.layer = 'ship'
+        game.footPlanet = null
+        game.pos.copy(at).addScaledVector(face, back).addScaledVector(up, alt)
+        game.vel.set(0, 0, 0)
+        quatFromForward(game.quat, at.clone().sub(game.pos).normalize())
+        game.visual.root.position.copy(game.pos)
+        game.visual.root.quaternion.copy(game.quat)
+        return true
       },
       flyOverCamp: (id: string, alt = 80, off = 0) => {
         const planet = game.planets.find((p) => p.def.id === id)

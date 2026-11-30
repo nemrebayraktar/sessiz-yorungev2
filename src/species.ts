@@ -26,6 +26,10 @@ export const GARIBAN_LOOK: Look = { id: 'gariban', name: 'Gariban', form: 'garib
 /** Gariban Ağası: her Gariban gezegeninde bir tane, reis. */
 export const GARIBAN_BOSS_LOOK: Look = { id: 'gariban', name: 'Gariban Ağası', form: 'garibanBoss', style: 'waddle', body: 0xeaa49e, skin: 0xeaa49e }
 
+/** Altın Anahtarlar: yalnız Jüpiter'in yerlisi. Yüzlü altın anahtarlar; reisleri Büyük Anahtar. */
+export const KEY_LOOK: Look = { id: 'anahtar', name: 'Altın Anahtar', form: 'goldKey', style: 'hop', body: 0xd9a63a, skin: 0xd9a63a }
+export const KEY_BOSS_LOOK: Look = { id: 'anahtar', name: 'Büyük Anahtar', form: 'goldKeyBoss', style: 'float', body: 0xf2c24a, skin: 0xf2c24a }
+
 /** Tombişler: Altınların kuzenleri. Soluk Derin'in iki gezegeninde yaşarlar; oynanmaz, yerli olarak savunur. */
 export const CHERUB_LOOK: Look = { id: 'cherub', name: 'Tombiş', form: 'cherub', style: 'float', body: 0xf2c860, skin: 0xffd9c2 }
 
@@ -87,6 +91,7 @@ export function raceVillage(def: PlanetDef) {
 }
 
 export function nativeLook(def: PlanetDef): Look {
+  if (def.id === 'jupiter') return KEY_LOOK
   // Irk köyü olmayan bütün gezegenlerin yerlisi Garibanlardır.
   if (!def.village || def.village === 'ice') return GARIBAN_LOOK
   // Irklar yalnız kendi ev gezegeninde yerlidir; başka gezegende ancak gerçekten koloni kurarak (ya da

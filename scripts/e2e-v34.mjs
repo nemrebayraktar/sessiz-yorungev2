@@ -32,17 +32,29 @@ await S(() => window.__sessiz.onlyTurret?.('kara'))
 await S(() => window.__sessiz.board())
 await S((id) => window.__sessiz.flyTo(id, 30), home)
 await page.waitForTimeout(200)
-const fid = await S(() => window.__sessiz.fleetNearMe('mars', 3, 25))
+// a) Uzaktan geçen filo (henüz it dalaşı yok).
+const fid = await S(() => window.__sessiz.fleetNearMe('mars', 3, 70))
 const c0 = (await S(() => window.__sessiz.fleetsInfo())).find((f) => f.id === fid)?.count ?? 0
 let c1 = c0
-for (let i = 0; i < 10; i++) {
+for (let i = 0; i < 10 && c0; i++) {
   await S(() => window.__sessiz.stepWorld(300))
   await S((id) => window.__sessiz.flyTo(id, 30), home)
   c1 = (await S(() => window.__sessiz.fleetsInfo())).find((f) => f.id === fid)?.count ?? 0
   if (c1 < c0) break
 }
 console.log('mars fleet over my base (ship mode)', c0, '->', c1)
-if (!(c1 < c0)) errors.push(`own turrets did not shoot hostile ships while you were in the ship (${c0} -> ${c1})`)
+// b) Peşindeki gemiler seni yakalayıp it dalaşına girdi: taretler onları da vurur.
+await S(() => window.__sessiz.fleetNearMe('mars', 3, 20))
+await S(() => window.__sessiz.stepWorld(10))
+const e0 = await S(() => window.__sessiz.enemyHp?.() ?? null)
+for (let i = 0; i < 6; i++) {
+  await S((id) => window.__sessiz.flyTo(id, 30), home)
+  await S(() => window.__sessiz.stepAA(60))
+}
+const e1 = await S(() => window.__sessiz.enemyHp?.() ?? null)
+console.log('dogfight enemies hp under my turrets', JSON.stringify(e0), '->', JSON.stringify(e1))
+if (!(c1 < c0) && !(e0 && e1 && e1.hp < e0.hp)) errors.push(`own turrets did not shoot hostile ships while you were in the ship (${c0} -> ${c1}, ${JSON.stringify(e0)} -> ${JSON.stringify(e1)})`)
+if (e0 && e0.n > 0 && !(e1.hp < e0.hp)) errors.push('turrets ignore ships in a dogfight with you over your base')
 
 console.log(errors.length ? errors.join('\n') : 'v34 ok')
 await browser.close()
