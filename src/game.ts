@@ -16196,16 +16196,19 @@ class Game {
       const planet = this.planetOf(c)
       if (!planet) continue
       for (const t of c.turrets) {
-        if (!t.alive || t.kind !== 'hava') continue
+        // Kara taretleri de alçaktan geçen düşman gemilerine ateş eder (sen gemideyken de): menzili kısa, vuruşu hafif.
+        if (!t.alive) continue
+        const ground = t.kind !== 'hava'
         t.cool = Math.max(0, t.cool - dt)
         if (t.cool > 0) continue
         const up = this.worldDir(t.dir, planet, vO1)
         const pos = this.surfacePos(up, planet, 2.6, vO2)
-        const range = this.aaRange(t)
+        const range = ground ? 150 : this.aaRange(t)
         let target: Fleet | null = null
         let bd = range
         for (const f of this.fleets) {
           if (f.drone || (!f.bomber && (!f.faction || !this.hostileToPlayer(f.faction) || f.state === 'leave'))) continue
+          if (ground && f.pos.distanceTo(planet.pos) - planet.def.radius > 120) continue
           const d = f.pos.distanceTo(pos)
           if (d < bd) {
             bd = d
@@ -16226,11 +16229,11 @@ class Game {
         }
         if (sTarget && st) {
           const lvl = t.lvl ?? 1
-          t.cool = 1.1 / (1 + 0.25 * (lvl - 1)) * (c.posture === 'savunma' ? 0.8 : 1)
+          t.cool = (1.1 / (1 + 0.25 * (lvl - 1))) * (c.posture === 'savunma' ? 0.8 : 1) * (ground ? 1.6 : 1)
           this.tracers.fire(pos, sTarget.root.position, 0x6af0ff, 0.25, 0.2)
           this.fx.flash(sTarget.root.position, 0x6af0ff, 2.2, 0.18)
           if (this.pos.distanceTo(pos) < 200) this.audio.turret(true, 0.5)
-          const hp = ((sTarget.root.userData.aa as number | undefined) ?? 0) + 10 * turretLvlMul(lvl)
+          const hp = ((sTarget.root.userData.aa as number | undefined) ?? 0) + (ground ? 6 : 10) * turretLvlMul(lvl)
           sTarget.root.userData.aa = hp
           if (hp >= 40) {
             const at = sTarget.root.position.clone()
@@ -16250,11 +16253,11 @@ class Game {
         }
         if (!target) continue
         const lvl = t.lvl ?? 1
-        t.cool = 1.1 / (1 + 0.25 * (lvl - 1)) * (c.posture === 'savunma' ? 0.8 : 1)
-        this.tracers.fire(pos, target.pos, 0x6af0ff, 0.25, 0.2)
+        t.cool = (1.1 / (1 + 0.25 * (lvl - 1))) * (c.posture === 'savunma' ? 0.8 : 1) * (ground ? 1.6 : 1)
+        this.tracers.fire(pos, target.pos, ground ? 0xffc36a : 0x6af0ff, 0.25, 0.2)
         this.fx.flash(target.pos, 0x6af0ff, 2.2, 0.18)
         if (this.pos.distanceTo(pos) < 200) this.audio.turret(true, 0.5)
-        const hp = ((target.root.userData.aa as number | undefined) ?? 0) + 10 * turretLvlMul(lvl)
+        const hp = ((target.root.userData.aa as number | undefined) ?? 0) + (ground ? 6 : 10) * turretLvlMul(lvl)
         target.root.userData.aa = hp
         if (hp >= 45) {
           target.root.userData.aa = 0
@@ -18312,6 +18315,20 @@ class Game {
         const s: Sortie = { id: ++game.warSeq, by: o.by as OriginId, kind: o.kind ?? 'found', from: '', target: o.target, targetUid: info?.uid ?? (o.uid as UniId), uid: o.uid as UniId, pos: new Vector3(o.at[0], o.at[1], o.at[2]), ships: o.ships, troops: o.troops, start: o.ships }
         game.sorties.push(s)
         return s.id
+      },
+      onlyTurret: (kind: string) => {
+        for (const c of Object.values(game.colonies)) if (c && game.mine(c)) for (const t of c.turrets) if ((t.kind ?? 'kara') !== kind) t.alive = false
+        return true
+      },
+      fleetNearMe: (fac: string, n: number, off = 30) => {
+        const at = game.pos.clone().add(new Vector3(off, 0, 0))
+        const f = game.spawnFleet(n, 1, at, 'patrol')
+        f.faction = fac as OriginId
+        f.talked = true
+        f.crew = n * 3
+        f.funded = true
+        f.center.copy(at)
+        return f.id
       },
       raceFleet: (fac: string, n: number, at: number[], crew?: number) => {
         const f = game.spawnFleet(n, 1, new Vector3(at[0], at[1], at[2]), 'patrol')
