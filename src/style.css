@@ -1069,3 +1069,7 @@ body.fin-giant #cine-skip { display: none; }
 #boarding .board-list { flex: 1 1 auto; min-height: 90px; max-height: none; margin: 4px 0; }
 #boarding #board-go, #boarding #board-x, #boarding .enc-grid, #boarding #board-abandon, #boarding #board-left { flex: 0 0 auto; }
 #boarding #board-left.warn { color: #ffcf7a; }
+
+/* Jüpiter anıtı: yanına gelince beliren oynat düğmesi (dokunmatikte de). */
+#memorial-play { position: absolute; left: 50%; bottom: 228px; transform: translateX(-50%); z-index: 5; pointer-events: auto; padding: 10px 18px; border-radius: 999px; border: 1px solid #e9b44c; background: rgba(20, 14, 6, 0.78); color: #ffd78a; font: 600 15px/1.1 inherit; letter-spacing: 0.02em; cursor: pointer; }
+#memorial-play.playing { opacity: 0.7; cursor: default; }

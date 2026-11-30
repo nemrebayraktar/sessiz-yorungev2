@@ -462,3 +462,9 @@ Yaya modunda (`layer: 'foot'`) çalışır; mantık `game.ts` içinde "Üs savun
 - **Jüpiter savaş anıtı** (`buildMonument`): Altın Anahtar kampının 18 birim yanında, yüzü kampa dönük. Basamaklı taş kaide, altın çerçeveli iki portre (`public/tex/jupiter/anit-1.jpg`, `anit-2.jpg`, oyuncunun eklediği fotoğraflar; iki yüzden görünür), ortada altın anahtar heykeli. Boyu ~5 birim, eni ~10 birim: insanın 2–3 katı.
 - Test: `scripts/e2e-v35.mjs`.
 - **Taretler it dalaşındaki gemileri de vurur** (v28, `updateOwnAA`): peşindeki filo seni yakalayıp it dalaşına girince gemiler `enemies` olur; kendi üssünün taretleri (hava 16, kara 9 hasar) bunları da menzilde vurur. Kalan sorun buydu: yaklaşınca filo dalaşa döndüğü için taretler önceden yalnız `fleets` listesine bakıyordu.
+
+### Aşama 32 (v29): Jüpiter sesleri ve anıt kaseti
+- **Altın Anahtar sesleri** (yalnız Jüpiter; öbür gezegenlerin Garibanları ve Ağaları eski seslerinde): küçük anahtarlar saldırırken `sfx/anahtar-keys.mp3` ("keys keys"), Büyük Anahtar taş atarken ve can yarıya inince `sfx/anahtar-bagirma.mp3` (bağırma). Kaynak: oyuncunun eklediği Oalgo.mp3 (0,02–1,18 sn ve 1,80–4,75 sn).
+- **Anıt büyütüldü** (×1,6; kamptan 24 birim): boyu ~8, eni ~17 birim.
+- **Anıt kaseti**: Jüpiter'de yayayken anıtın 16 birim yanında `E — kaseti oynat (anıt kaydı)` ve ekranda "▶ Kaseti oynat" düğmesi (dokunmatikte de). `sfx/anit-kayit.mp3` bir kez, hız oynamadan çalar (`audio.playClip`); çalarken yeniden başlamaz, bitince tekrar oynatılabilir. Gemideyken çıkmaz. Anıtın yanında E kaseti oynatır; gemiye parça takmak için U.
+- Test: `scripts/e2e-v36.mjs`.

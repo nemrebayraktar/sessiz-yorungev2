@@ -114,6 +114,49 @@ export class AudioBus {
         .catch(() => this.samples.set(name, 'fail'))
     }
   }
+  /** Kayıt çal (anıt kaseti gibi): hız oynamadan, bir kez; bitince `onEnd`. Yüklenmemişse yükleyip çalar. */
+  playClip(name: string, onEnd: () => void, gain = 1) {
+    this.ensure()
+    const ctx = this.ctx
+    if (!ctx || !this.master) {
+      onEnd()
+      return
+    }
+    const start = (buf: AudioBuffer) => {
+      const src = ctx.createBufferSource()
+      src.buffer = buf
+      const g = ctx.createGain()
+      g.gain.value = Math.max(0.6, this.volume > 0.001 ? gain * 1.4 : 0)
+      src.connect(g)
+      g.connect(this.master!)
+      src.onended = () => onEnd()
+      src.start()
+      this.clipSrc = src
+    }
+    const have = this.samples.get(name)
+    if (have && have !== 'loading' && have !== 'fail') {
+      start(have)
+      return
+    }
+    fetch(`sfx/${name}.mp3`)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((a) => ctx.decodeAudioData(a))
+      .then((buf) => {
+        this.samples.set(name, buf)
+        start(buf)
+      })
+      .catch(() => onEnd())
+  }
+  private clipSrc: AudioBufferSourceNode | null = null
+  /** Çalan kaydı durdur (oyundan çıkınca). */
+  stopClip() {
+    try {
+      this.clipSrc?.stop()
+    } catch {
+      /* zaten durmuş */
+    }
+    this.clipSrc = null
+  }
   /** Ses dosyası çal: `gain` uzaklığa göre, `gap` aynı sesin üst üste binmemesi için en kısa aralık (sn). */
   sample(name: string, gain = 1, gap = 0) {
     this.sampleCount.set(name, (this.sampleCount.get(name) ?? 0) + 1)

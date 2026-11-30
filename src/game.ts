@@ -2053,6 +2053,15 @@ class Game {
       this.audio.oink(this.earGain(at) * scale, 'attack')
       return
     }
+    // Jüpiter'in Altın Anahtarları: küçükler "keys keys", Büyük Anahtar bağırır (yalnız Jüpiter'de yaşarlar).
+    if (form === 'goldKey') {
+      this.audio.sample('anahtar-keys', clamp(this.earGain(at) * scale * 1.3, 0, 1.3), 0.9)
+      return
+    }
+    if (form === 'goldKeyBoss') {
+      this.audio.sample('anahtar-bagirma', clamp(this.earGain(at) * scale * 1.4, 0, 1.4), 3)
+      return
+    }
     this.audio.attackFx(form, this.earGain(at) * scale, Boolean(rig.root.userData.minion))
   }
 
@@ -5294,6 +5303,20 @@ class Game {
     this.paintBaseMark()
     this.paintAttitude()
     if (this.dom.prompt.textContent !== prompt) this.dom.prompt.textContent = prompt
+    {
+      const mb = document.getElementById('memorial-play')
+      if (mb) {
+        const show = this.nearMemorial()
+        mb.classList.toggle('hidden', !show)
+        mb.classList.toggle('playing', this.memorialPlaying)
+        const label = this.memorialPlaying ? '▶ Kayıt çalıyor…' : '▶ Kaseti oynat (E)'
+        if (show && mb.textContent !== label) mb.textContent = label
+        if (!mb.onclick) mb.onclick = (ev) => {
+          ev.stopPropagation()
+          this.playMemorial()
+        }
+      }
+    }
     if (this.toastT > 0) {
       this.toastT -= 0.016
       if (this.toastT <= 0) this.dom.toast.textContent = ''
@@ -6888,10 +6911,11 @@ class Game {
       const side = new Vector3(0, 1, 0).cross(camp)
       if (side.lengthSq() < 1e-4) side.set(1, 0, 0)
       side.normalize()
-      const up = camp.clone().applyAxisAngle(side, 18 / def.radius).normalize()
+      const up = camp.clone().applyAxisAngle(side, 24 / def.radius).normalize()
       const face = camp.clone().addScaledVector(up, -camp.dot(up)).normalize()
       const x = new Vector3().crossVectors(up, face).normalize()
       const mon = this.buildMonument()
+      mon.scale.setScalar(1.6)
       mon.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(x, up, face))
       mon.position.copy(up).multiplyScalar(def.radius - 0.1)
       g.userData.monument = up.clone()
@@ -12152,7 +12176,8 @@ class Game {
     this.mapRoot.add(mesh)
     const dist = from.distanceTo(to)
     this.stones.push({ mesh, from, to, t: 0, dur: clamp(dist / 16, 0.45, 1.6), target, planet, arc: Math.min(6, 1.5 + dist * 0.18) })
-    this.audio.sample('aga-vurus', clamp(this.earGain(local.root.position) * 1.4, 0.25, 1.3))
+    if (local.root.userData.form === 'goldKeyBoss') this.audio.sample('anahtar-bagirma', clamp(this.earGain(local.root.position) * 1.4, 0.25, 1.3), 3)
+    else this.audio.sample('aga-vurus', clamp(this.earGain(local.root.position) * 1.4, 0.25, 1.3))
   }
   /** Test kancası: odak gezegendeki Ağaların yüzeyden yüksekliği ve gemiyi görüp görmediği. */
   orbitAgaInfo() {
@@ -12377,7 +12402,8 @@ class Game {
     mesh.position.copy(from)
     this.mapRoot.add(mesh)
     this.stones.push({ mesh, from, to: this.pos.clone(), t: 0, dur: clamp(from.distanceTo(this.pos) / 90, 0.6, 2.6), target: 'ship', planet, arc: 0 })
-    this.audio.sample('aga-vurus', clamp(1 - alt / 300, 0.3, 1.2))
+    if (local.root.userData.form === 'goldKeyBoss') this.audio.sample('anahtar-bagirma', clamp(1 - alt / 300, 0.3, 1.2), 3)
+    else this.audio.sample('aga-vurus', clamp(1 - alt / 300, 0.3, 1.2))
   }
 
   private tryPunch() {
@@ -14342,7 +14368,8 @@ class Game {
     // Ağa canı yarıya inince çığlık atar (bir kez).
     if (local.boss && !local.screamed && local.hull <= AGA_HULL / 2) {
       local.screamed = true
-      this.audio.sample('aga-olum', clamp(this.earGain(local.root.position) * 1.3, 0.35, 1.4))
+      if (local.root.userData.form === 'goldKeyBoss') this.audio.sample('anahtar-bagirma', clamp(this.earGain(local.root.position) * 1.5, 0.35, 1.5))
+      else this.audio.sample('aga-olum', clamp(this.earGain(local.root.position) * 1.3, 0.35, 1.4))
     }
     if (from) vJ.copy(from)
     else vJ.copy(this.pos).sub(planet.pos).normalize()
@@ -14874,7 +14901,9 @@ class Game {
     const squadEdge = this.input.pressed('KeyK') || (this.input.touchSquad && !this.squadWas)
     this.squadWas = this.input.touchSquad
     if (squadEdge && !controlsOpen) this.squadAction()
-    if (upgradeEdge && !controlsOpen && this.nearParkedShip()) this.openUpgrades()
+    // Anıtın yanında E kaseti oynatır (gemi yanındaysa parça takmak için U).
+    if (upgradeEdge && !controlsOpen && this.nearMemorial()) this.playMemorial()
+    else if (upgradeEdge && !controlsOpen && this.nearParkedShip()) this.openUpgrades()
     this.buildWas = this.input.touchBuild
     this.turretWas = this.input.touchTurret
     if (!controlsOpen) {
@@ -15860,9 +15889,30 @@ class Game {
     return this.camera.aspect < 1 ? text.split(' · ').slice(0, 2).join(' · ') : text
   }
 
+  /** Jüpiter anıtının yanındaysan (yaya) kaset oynatılabilir. */
+  memorialPlaying = false
+  private nearMemorial(): boolean {
+    const planet = this.footPlanet
+    if (!planet || planet.def.id !== 'jupiter' || this.layer !== 'foot') return false
+    const up0 = planet.village?.userData.monument as Vector3 | undefined
+    if (!up0) return false
+    const at = this.worldDir(up0, planet, vO7).multiplyScalar(planet.def.radius).add(planet.pos)
+    return at.distanceTo(this.pos) < 16
+  }
+  playMemorial() {
+    if (this.memorialPlaying || !this.nearMemorial()) return false
+    this.memorialPlaying = true
+    this.toast('▶ Anıt kaydı çalıyor…')
+    this.audio.playClip('anit-kayit', () => {
+      this.memorialPlaying = false
+      this.toast('■ Kayıt bitti. İstersen yeniden oynat (E).')
+    })
+    return true
+  }
   private footPromptFull(): string {
     const planet = this.footPlanet
     if (!planet) return ''
+    if (this.nearMemorial()) return this.memorialPlaying ? '▶ Anıt kaydı çalıyor…' : 'E — kaseti oynat (anıt kaydı)'
     const dep = this.nearDeposit(planet)
     if (dep) return `F / Yumruk — kaz: ${dep.kind === 'ore' ? 'maden' : 'kristal'} yatağı (${dep.left} vuruş kaldı)`
     if (this.nearParkedShip() && this.shipReady()) {
@@ -18618,6 +18668,23 @@ class Game {
         if (!pl) return null
         const me = game.pos.clone().sub(pl.pos).normalize()
         return { planet: pl.def.id, layer: game.layer, d: game.locals.filter((l) => l.alive).map((l) => Math.round(Math.acos(Math.max(-1, Math.min(1, l.home.dot(me)))) * pl.def.radius)) }
+      },
+      memorialNear: () => ({ near: game.nearMemorial(), playing: game.memorialPlaying, prompt: game.dom.prompt.textContent, btn: !document.getElementById('memorial-play')?.classList.contains('hidden') }),
+      memorialPlay: () => game.playMemorial(),
+      goMemorial: () => {
+        const planet = game.planets.find((p) => p.def.id === 'jupiter')
+        const up0 = planet?.village?.userData.monument as Vector3 | undefined
+        if (!planet || !up0) return false
+        const up = game.worldDir(up0, planet, new Vector3())
+        const side = new Vector3(0, 1, 0).cross(up).normalize()
+        const at = up.clone().applyAxisAngle(side, 9 / planet.def.radius).normalize()
+        game.mode = 'map'
+        game.layer = 'ship'
+        game.footPlanet = null
+        game.pos.copy(planet.pos).addScaledVector(at, planet.def.radius + 20)
+        game.vel.set(0, 0, 0)
+        game.land()
+        return true
       },
       localForms: () => ({ forms: [...new Set(game.locals.filter((l) => l.alive).map((l) => l.root.userData.form as string))], n: game.locals.filter((l) => l.alive).length }),
       monumentTex: () => {
