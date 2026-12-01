@@ -188,7 +188,12 @@ if (shown) {
 await S(() => window.__sessiz.questGo('free'))
 // v24: Marslılar baştan rakip (savaştasın: konuşmadan saldırır); ilk karşılaşmayı barıştaki bir ırkla dene.
 await S(() => window.__sessiz.fleetMeet('kepler186'))
-for (let i = 0; i < 20 && !(await S(() => window.__sessiz.encounterOpen())); i++) await S(() => window.__sessiz.stepWorld(20))
+// v32: barıştaki filo diyaloğu zorlamaz; yaklaşınca I ile konuşulur.
+for (let i = 0; i < 20 && !(await S(() => window.__sessiz.encounterOpen())); i++) {
+  await S(() => window.__sessiz.stepWorld(20))
+  await page.keyboard.press('KeyI')
+  await page.waitForTimeout(150)
+}
 const enc = await S(() => window.__sessiz.encounterOpen())
 const intro = await S(() => ({ shown: !document.getElementById('enc-intro').classList.contains('hidden'), text: document.getElementById('enc-intro').textContent }))
 console.log('encounter', enc, JSON.stringify(intro).slice(0, 160))

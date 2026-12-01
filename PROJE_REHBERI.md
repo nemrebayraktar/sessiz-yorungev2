@@ -495,3 +495,19 @@ Kurallar `src/alliance.ts` (saf: `judgeCall`, `judgeLoan`, `judgeHonor`, `compen
 - **Keskin nişan**: normal modda atış nişangâhın baktığı yere gider (en çok ~2,5° düzeltme); burnu hedefe çeken yumuşak nişan ve kilitte otomatik nişan yalnız **kolay modda**.
 - **Füze hızı**: oyuncunun mermileri geminin ileri hızını alır (kendi roketini geçmezsin); düşman güdümlü füzesi (Altınlar dahil) senin hızına göre hızlanır ve döner (tavan ≈ hızın ×1,18), R taklasıyla atlatılabilir.
 - Test: `scripts/e2e-v38.mjs` (geliştirici modu, haraç gerekçesi), `scripts/e2e-v39.mjs` (rehber, kaynak iste, işçi devriyesi, barış bozulunca alarm ve önleyiciler, füze hızı, keskin nişan, bozgun).
+
+### Aşama 35 (v32): Kesintisiz gemi savaşı, ırk pilotları, düşman yeteneklerinin kapısı ve dili
+- **F'siz karşılaşma**: filolar haritada gerçek gemileriyle görünür; çatışmaya girmek için tuş yok.
+  - Savaştaki ırkın filosu seni tanıyınca menzile girer girmez (70 birim) ateş açar; diyalog ya da ayrı giriş yok.
+  - Savaşta olmayan (gergin) avcı filo zorla diyalog açmaz: yanına gelip seni durdurmak ister (`hailT`, 16 sn). **I** (dokunmatikte "Konuş") ile karşılaşma diyaloğu açılır; görmezden gelirsen söylenerek çekilir (ilişki −3).
+  - Haritadaki bir filoya **ateş edersen** çatışma başlar (`shootFleet`); barıştaysanız barış bozulur (`breakPeace`).
+  - **F**: savaşta hedefe kilitlenir; kilitliyken roketler güdümlü (normal modda roket yalnız kilitle güdümlü, kolay modda en yakına döner). Savaş dışında F ipucu verir.
+- **Kovalama ve kaçış**: güç dengesi (kalan gövde+kalkan, senin gövde+kalkan+eşlikler) düşmandan yanaysa kaçanı kovalarlar; değilse kovalamazlar. Savaştan 420 birim uzaklaşınca kalanlar **aynı ırkın** filosu olur: kazanıyorlarsa iz sürer (görünürlüğünü V ile düşür), değilse çekilir.
+- **Taretlere çekme**: bozguna uğrayan düşman kendi sisteminde taretli üssü varsa oraya kaçar (`fleeHaven`); varınca orada döner, savaşır (seni taretlerin menziline çeker).
+- **Irk pilotları** (`addPilotSeat`): düşman ve eşlik gemilerinin üstünde açık cam kubbede o ırkın pilotu (kafa ve omuz) oturur; eşlik gemilerinde birinci şahıs kokpit (kollar) artık görünmez. Irk gemileri savaşta ×1,3 iri.
+- **Düşman yeteneği kapısı**: yerdeki düşman kahramanı yalnız seninle gerçekten çatışan üste (savaş ya da alarm) ve sen ya da ekibin menzildeyken yetenek kullanır; barıştaki üsse inince basmaz.
+- **Senin gözünden yazı** (`Skill.foe`, `foeKind`): "Dünya insanları kahramanı Hava desteği kullandı: Yörüngeden üç atış indirdiler… → sen −19 can". Kendini güçlendiren yetenekler (Zırh kabuğu, Altın hale) hasar vermez; o ırkın birlikleri bir süre az hasar alır (`foeBuff`). İyileştirenler (Gelgit, Kök, Ninni) kendi askerlerini iyileştirir. Uzayda şok dalgası sana çarptı mı yazar.
+- Dokunmatik **Konuş** düğmesi yalnız yakında (160 birim) konuşulabilir bir filo varken görünür (`talk-ready`), ana düğme sayısı 7'de kalır.
+- **Günlük**: "Bu görevi atla" Görev sekmesinde hep sekmelerin hemen altında, sağda; günlük paneli sabit boyda (içerik uzayınca hiçbir şey kaymaz).
+- Testler: savaştaki filo 70 birimde saldırdığı için v12 (ekip–yerli adımı öncesi filolar temizlenir) ve v24 (ilk karşılaşma I ile açılır) güncellendi.
+- Test: `scripts/e2e-v40.mjs`.

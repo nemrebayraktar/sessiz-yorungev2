@@ -67,6 +67,8 @@ await S(() => window.__sessiz.skipRender(true))
 await S(() => window.__sessiz.jump('marskol'))
 await page.waitForFunction(() => window.__sessiz.snap().universe === 'marskol' && !window.__sessiz.snap().fading, null, { timeout: 90000 })
 await S(() => window.gc?.())
+// v32: savaştaki filo 70 birimde kendiliğinden saldırır; bu adım ekip–yerli dövüşünü sınar, yakındaki filoları temizle.
+await S(() => { const g = window.__sessiz; g.killEnemies(99); for (const f of g.fleetsInfo()) g.killFleet(f.id) })
 const wild = await S(() => window.__sessiz.wildPlanet())
 if (!wild) errors.push('no wild planet in marskol')
 else {

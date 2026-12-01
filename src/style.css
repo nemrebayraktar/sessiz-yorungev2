@@ -458,6 +458,8 @@ kbd {
 body:not(.upgrade-ready) #touch-buttons button.upgrade-only { display: none; }
 #touch-buttons button.upgrade-only { border-color: rgba(228, 161, 92, 0.85); color: #ffe2b0; }
 body:not(.squad-ready) #touch-buttons button.squad-only { display: none; }
+body:not(.talk-ready) #touch-buttons button.talk-only { display: none; }
+#touch-buttons button.talk-only { border-color: rgba(140, 200, 255, 0.8); color: #d6ecff; }
 #touch-buttons button.squad-only { border-color: rgba(125, 255, 138, 0.6); color: #c8ffd0; }
 #beacons { position: absolute; inset: 0; pointer-events: none; }
 .beacon {
@@ -1103,3 +1105,6 @@ body.fin-giant #cine-skip { display: none; }
 .can-do.s-savaş { border-color: #d9534f; background: rgba(217,83,79,0.08); }
 .can-do.s-gergin { border-color: #e9b44c; background: rgba(233,180,76,0.08); }
 .can-do.s-müttefik, .can-do.s-ticaret { border-color: #5cb85c; background: rgba(92,184,92,0.08); }
+/* Günlük paneli sabit boyda: içerik uzunluğu değişince başlık ve "Bu görevi atla" yerinden oynamaz. */
+#journal > .panel { height: min(640px, 86vh); max-height: 86vh; }
+#journal-body .quest-skip { width: auto; min-width: 0; align-self: flex-end; margin: 0 0 2px; padding: 6px 12px; font-size: 13px; }

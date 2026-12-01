@@ -1505,3 +1505,38 @@ export function buildTurret(form: string, color: number, kind: 'kara' | 'hava', 
   }
   return { root, head }
 }
+
+/** Irkın pilotu kokpitte: gemi gövdesinin üstünde açık cam kubbe içinde o ırkın kafası ve omuzları görünür
+ *  (düşman ve eşlik gemilerinde; savaşta kimin sürdüğü belli olsun). [x, y, z, ölçek] — kubbenin yeri. */
+const SEAT: Record<string, [number, number, number, number]> = {
+  earth: [0, 0.32, -1.0, 0.3],
+  mars: [0, 0.66, -0.7, 0.34],
+  proxima: [0, 0.2, -0.7, 0.3],
+  alpha: [0, 0.32, 0, 0.42],
+  trappist: [0, 0.78, -0.15, 0.32],
+  k218: [0, 0.86, -0.25, 0.36],
+  kepler186: [0, 0.78, 0.05, 0.34],
+  gliese: [0, 1.02, -0.2, 0.36],
+  kepler452: [0, 0.34, -0.75, 0.3],
+  tombis: [0, 0.42, -0.5, 0.4],
+}
+export function addPilotSeat(root: Group, kind: string) {
+  const [x, y, z, s] = SEAT[kind] ?? SEAT.earth
+  const seat = new Group()
+  seat.name = 'pilot-seat'
+  const pilot = buildPilot(kind)
+  // Pilot öne (−z) bakar: kafası kubbede, gövdesi gemiye gömülü.
+  pilot.rotation.y = Math.PI
+  pilot.scale.setScalar(s)
+  pilot.position.y = -0.62 * s * (kind === 'alpha' || kind === 'tombis' ? 1.15 : 1)
+  const dome = new Mesh(
+    new SphereGeometry(0.62 * s * 1.25 + 0.06, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+    new MeshStandardMaterial({ color: 0xcfeaff, metalness: 0.1, roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false }),
+  )
+  dome.scale.set(1, 1.05, 1.3)
+  dome.renderOrder = 3
+  seat.add(pilot, dome)
+  seat.position.set(x, y, z)
+  root.add(seat)
+  return seat
+}

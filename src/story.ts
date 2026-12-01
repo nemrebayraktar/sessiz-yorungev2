@@ -341,8 +341,8 @@ export const QUESTS: QuestText[] = [
     chapter: 'Bölüm 5 · Komşular',
     title: 'Bir türle konuş',
     story: 'Her filo düşman değil. Barış, ticaret, haraç ya da savaş: seçimlerin ilişkileri kalıcı olarak değiştirir.',
-    hint: 'Bir filoyla karşılaşınca seçeneklerden birini seç ya da O ile Diplomasi panelini aç.',
-    touch: 'Bir filoyla karşılaşınca seçeneklerden birini seç ya da Diplomasi düğmesine bas.',
+    hint: 'Bir filonun yanına git ve I ile konuş (seçeneklerden birini seç) ya da O ile Diplomasi panelini aç.',
+    touch: 'Bir filonun yanına git ve Konuş düğmesine bas ya da Diplomasi düğmesine bas.',
   },
   {
     id: 'border',
