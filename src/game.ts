@@ -126,6 +126,7 @@ import { RigFlash, Sparks, Swing, Tracers } from './groundfx'
 import { FEET, buildCreature, buildMinion } from './creatures'
 import { buildTurret } from './meshes'
 import { CHARACTER, WAR } from './races'
+import { CALL_ANSWER, DUE_ANSWER, LOAN_TIME, compensation, judgeCall, judgeHonor, judgeLoan, type Contract, type WarCall } from './alliance'
 import { SAVE_VERSION, readGame, writeGame, type SavedColony, type SavedGame, type V3 } from './savegame'
 import { buildLandmark, dressPlanet, planetLook, planetYield, scatterDeposits, scatterFeatures, spinLandmark, tickPlanet, type Deposit, type Feature, type PlanetLook } from './planets'
 import { SHIP_STYLE, setShipHalos, spinShip } from './ships'
@@ -202,7 +203,7 @@ type CamMode = 'chase' | 'cockpit'
 type Sortie = {
   id: number
   by: OriginId
-  kind: 'found' | 'raid' | 'back'
+  kind: 'found' | 'raid' | 'back' | 'loan' | 'rest'
   from: string
   target: string
   targetUid: UniId
@@ -226,6 +227,8 @@ type Sortie = {
   goU?: UniId
   /** Saldırı altındaki kendi üssüne yardım. */
   relief?: boolean
+  /** Dost üste onarıldı (bir kez). */
+  rested?: boolean
 }
 type BrawlSide = { fac: OriginId; n: number; sid: number | null; ldir: Vector3; acc: number; landed: number }
 /** Kara çatışması: Garibanlara karşı karakol savaşı, kovalamaca sonrası iki ırk ya da bir üsse baskın. */
@@ -2512,9 +2515,197 @@ class Game {
     must<HTMLElement>('diplo').classList.remove('hidden')
   }
 
+  /** Diplomasi ekranının başı: senden yanıt bekleyenler (çağrı, asker isteği, pay, tazminat) ve galaksideki
+   *  ittifaklar, savaşlar, anlaşmalar (tanıdığın ırklar). */
+  private renderAllyBoard(list: HTMLElement) {
+    const me = this.originId
+    const box = document.createElement('div')
+    box.className = 'ally-board'
+    const h = (t: string) => {
+      const e = document.createElement('h3')
+      e.textContent = t
+      box.append(e)
+    }
+    const line = (t: string, cls = '') => {
+      const p = document.createElement('p')
+      p.className = `fine ${cls}`
+      p.textContent = t
+      box.append(p)
+      return p
+    }
+    const btn = (row: HTMLElement, label: string, fn: () => void, primary = false) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.textContent = label
+      if (primary) b.className = 'primary'
+      b.addEventListener('click', () => {
+        fn()
+        this.renderDiplo()
+        this.questEvent('diplo')
+      })
+      row.append(b)
+      return b
+    }
+    const waits = [...this.warCalls.filter((c) => c.to === me), ...this.contracts.filter((k) => this.waitingOnPlayer(k))]
+    if (waits.length) {
+      h('Senden yanıt bekleyenler')
+      for (const c of this.warCalls.filter((x) => x.to === me)) {
+        const p = line(`📯 ${factionName(c.from)} seni ${factionTo(c.foe)} karşı savaşa çağırıyor · ${Math.ceil(c.t)} sn · güçler: siz ${Math.round(this.partyPower(me) + this.partyPower(c.from))} – onlar ${Math.round(this.partyPower(c.foe))}`, 'wait')
+        const row = document.createElement('div')
+        row.className = 'diplo-acts'
+        btn(row, 'Katıl (ortak savaş)', () => this.answerCall(c.id, true), true)
+        btn(row, 'Reddet (ilişki düşer)', () => this.answerCall(c.id, false))
+        p.after(row)
+      }
+      for (const k of this.contracts.filter((x) => this.waitingOnPlayer(x))) {
+        const row = document.createElement('div')
+        row.className = 'diplo-acts'
+        if (k.state === 'ask') {
+          line(`🛡 ${factionName(k.borrower)} senden ${k.troops} asker istiyor${k.foe ? ` (${factionTo(k.foe)} karşı)` : ''}: ${k.need} fetihte 1 gezegen senin · verebileceğin ${this.freeTroops(me)} · ${Math.ceil(k.t)} sn`, 'wait')
+          btn(row, `${k.troops} asker ver`, () => this.answerLoan(k.id, 'accept'), true)
+          btn(row, 'Reddet', () => this.answerLoan(k.id, 'refuse'))
+        } else if (k.state === 'offer') {
+          line(`🛡 ${factionName(k.lender)} karşı teklif: ${k.troops} asker, ${k.counter} fetihte 1 gezegen onların ("${k.note ?? ''}") · ${Math.ceil(k.t)} sn`, 'wait')
+          btn(row, 'Kabul et', () => this.answerLoan(k.id, 'accept'), true)
+          btn(row, 'Vazgeç', () => this.answerLoan(k.id, 'refuse'))
+        } else if (k.state === 'due') {
+          line(`🤝 ${factionName(k.lender)} payını istiyor: ${k.need} fetih tamam, bir gezegen onların · ${Math.ceil(k.t)} sn`, 'wait')
+          const held = k.won.filter((pid) => this.colonies[pid] && this.mine(this.colonies[pid]))
+          const opts = held.length ? held : k.won.slice(-1)
+          for (const pid of opts) btn(row, `Ver: ${this.defInfo(pid)?.def.name ?? pid}`, () => this.answerLoan(k.id, 'give', pid), true)
+          btn(row, 'Reddet (anlaşma bozulur)', () => this.answerLoan(k.id, 'refuse'))
+        } else if (k.state === 'failed') {
+          const cost = compensation(k.troops)
+          line(`✖ ${factionName(k.lender)} ile anlaşma başarısız (${k.note ?? ''}): tazminat ${cost.energy} enerji, ${cost.ore} maden · ${Math.ceil(k.t)} sn`, 'wait')
+          btn(row, 'Tazminatı öde', () => this.answerLoan(k.id, 'pay'), true)
+          btn(row, 'Reddet', () => this.answerLoan(k.id, 'refuse'))
+        }
+        box.append(row)
+      }
+    }
+    // Senin anlaşmaların (yolda, sürüyor).
+    const mineK = this.contracts.filter((k) => (k.borrower === me || k.lender === me) && ['ask', 'travel', 'active'].includes(k.state) && !this.waitingOnPlayer(k))
+    if (mineK.length) {
+      h('Anlaşmaların')
+      for (const k of mineK) line(this.contractText(k))
+    }
+    const myCalls = this.warCalls.filter((c) => c.from === me)
+    for (const c of myCalls) line(`📯 ${factionName(c.to)} çağrını düşünüyor (${factionName(c.foe)})…`)
+    // Galaksi: tanıdığın ırklar arası ittifaklar, savaşlar ve anlaşmalar.
+    const known = ORIGINS.filter((o) => o.id !== me && this.knownRace(o.id) && !this.extinct.has(o.id)).map((o) => o.id)
+    const pacts: string[] = []
+    const wars: string[] = []
+    for (let i = 0; i < known.length; i++)
+      for (let j = i + 1; j < known.length; j++) {
+        const a = known[i]
+        const b = known[j]
+        const rv = Math.round(this.relBetween(a, b))
+        if (this.pacted(a, b)) pacts.push(`${factionName(a)} 🤝 ${factionName(b)} (${rv})`)
+        else if (this.atWarBots(a, b)) wars.push(`${factionName(a)} ⚔ ${factionName(b)} (${rv})`)
+      }
+    const deals = this.contracts.filter((k) => k.lender !== me && k.borrower !== me && this.knownRace(k.lender) && this.knownRace(k.borrower) && ['travel', 'active', 'due'].includes(k.state)).map((k) => this.contractText(k))
+    if (pacts.length || wars.length || deals.length) {
+      h('Galakside')
+      if (pacts.length) line(`İttifaklar: ${pacts.join(' · ')}`)
+      if (wars.length) line(`Savaşlar: ${wars.join(' · ')}`)
+      for (const d of deals) line(d)
+      const recent = this.diploLog.slice(-4)
+      if (recent.length) line(`Son: ${recent.join(' · ')}`)
+    }
+    if (box.childElementCount) list.append(box)
+  }
+  contractText(k: Contract) {
+    const nm = (p: OriginId) => (p === this.originId ? 'sen' : factionName(p))
+    const left = Math.max(0, Math.ceil((k.deadline - this.allyClock) / 60))
+    const st =
+      k.state === 'ask'
+        ? 'karar bekleniyor'
+        : k.state === 'offer'
+          ? `karşı teklif: ${k.counter} fetihte 1`
+          : k.state === 'travel'
+            ? 'askerler yolda'
+            : k.state === 'active'
+              ? `fetih ${k.won.length}/${k.need} · ${left} dk kaldı`
+              : k.state === 'due'
+                ? 'pay isteniyor'
+                : k.state === 'done'
+                  ? `tamam (pay: ${this.defInfo(k.owed ?? '')?.def.name ?? '—'})`
+                  : k.state === 'failed'
+                    ? `başarısız (${k.note ?? ''})`
+                    : k.state === 'lost'
+                      ? `düştü (${k.note ?? ''})`
+                      : `reddedildi (${k.note ?? ''})`
+    return `🛡 ${nm(k.lender)} → ${nm(k.borrower)}: ${k.troops} asker, ${k.need} fetihte 1 gezegen · ${st}`
+  }
+  /** Irk kartına ittifak eklentileri: ortak düşmanlar, anlaşmalar, asker iste / müttefik çağır / ittifaktan ayrıl. */
+  private allyCardExtras(f: OriginId, act: (label: string, ok: boolean, fn: () => void) => void) {
+    const me = this.originId
+    const r = this.relOf(f)
+    const out: HTMLElement[] = []
+    const p = (t: string) => {
+      const e = document.createElement('p')
+      e.className = 'fine ties'
+      e.textContent = t
+      out.push(e)
+    }
+    const common = ORIGINS.filter((o) => o.id !== f && o.id !== me && this.knownRace(o.id) && this.atWarWith(me, o.id) && this.atWarWith(f, o.id)).map((o) => factionName(o.id))
+    if (common.length) p(`Ortak düşmanlarınız: ${common.join(', ')}`)
+    const rels = ORIGINS.filter((o) => o.id !== f && o.id !== me && this.knownRace(o.id) && !this.extinct.has(o.id))
+      .map((o) => ({ id: o.id, v: Math.round(this.relBetween(f, o.id)) }))
+      .filter((x) => Math.abs(x.v) >= 25)
+      .sort((a, b) => b.v - a.v)
+      .slice(0, 4)
+      .map((x) => `${factionName(x.id)} ${x.v > 0 ? '+' : ''}${x.v}`)
+    if (rels.length) p(`İlişkileri: ${rels.join(' · ')}`)
+    for (const k of this.contracts.filter((k) => (k.lender === f || k.borrower === f) && ['travel', 'active', 'due', 'ask', 'offer'].includes(k.state))) p(this.contractText(k))
+    if (r.ally) {
+      const foe = this.mainFoe(me)
+      const box = document.createElement('div')
+      box.className = 'loan-row'
+      const sel = (vals: number[], lab: (v: number) => string, def: number) => {
+        const s = document.createElement('select')
+        for (const v of vals) {
+          const o = document.createElement('option')
+          o.value = String(v)
+          o.textContent = lab(v)
+          if (v === def) o.selected = true
+          s.append(o)
+        }
+        return s
+      }
+      const nT = sel([5, 10, 15, 20], (v) => `${v} asker`, 10)
+      const nN = sel([2, 3, 4, 5], (v) => `${v} fetihte 1 gezegen onların`, 3)
+      const go = document.createElement('button')
+      go.type = 'button'
+      go.textContent = 'Asker iste'
+      const busy = this.contracts.some((k) => k.borrower === me && k.lender === f && ['ask', 'offer', 'travel', 'active', 'due'].includes(k.state))
+      go.disabled = !foe || busy
+      go.title = !foe ? 'Önce bir savaşın olmalı' : busy ? 'Bu müttefikle süren bir anlaşman var' : `Ödünç askerler gerçek seferle gelir; ${LOAN_TIME / 60} dk içinde fetihleri tamamla.`
+      go.addEventListener('click', () => {
+        this.askTroops(f, Number(nT.value), Number(nN.value))
+        this.renderDiplo()
+      })
+      box.append(nT, nN, go)
+      const note = document.createElement('p')
+      note.className = 'fine'
+      note.textContent = foe ? `Verebilecekleri ~${this.freeTroops(f)} asker · ${factionTo(foe)} karşı` : 'Asker istemek için bir savaşın olmalı.'
+      out.push(box, note)
+      act('İttifaktan ayrıl', true, () => this.leaveAlliance(f))
+    }
+    if (this.atWarWith(me, f)) {
+      const mine = this.alliesOf(me).filter((a) => !this.atWarWith(a, f))
+      act(`Müttefiklerimi çağır (${mine.length})`, mine.length > 0 && !this.warCalls.some((c) => c.from === me && c.foe === f), () => {
+        const n = this.callAllies(me, f, 'senin çağrın', true)
+        this.toast(n ? `${n} müttefikin ${factionTo(f)} karşı çağrıldı; düşünüyorlar…` : 'Çağıracak müttefikin yok.')
+      })
+    }
+    return out
+  }
+
   private renderDiplo() {
     const list = must<HTMLElement>('diplo-list')
     list.innerHTML = ''
+    this.renderAllyBoard(list)
     const order = [...ORIGINS].sort((a, b) => Number(this.relOf(b.id).known) - Number(this.relOf(a.id).known))
     for (const o of order) {
       if (o.id === this.originId) continue
@@ -2649,8 +2840,10 @@ class Game {
         r.trade = false
         r.ally = false
         this.toast(`${factionName(o.id)} ile savaştasın.`)
+        this.callAllies(o.id, this.originId, 'savaş ilanın')
       })
-      card.append(leader, ties, bar, acts)
+      const extra = this.allyCardExtras(o.id, act)
+      card.append(leader, ties, bar, ...extra, acts)
       list.append(card)
     }
     this.domSet('diplo-wallet', `${Math.floor(this.energy)} enerji · ${this.ore} maden · ${this.crystal} kristal`)
@@ -3011,6 +3204,7 @@ class Game {
   questEvent(kind: string, _id = '') {
     this.questFlags.add(kind)
     if (kind === 'capture') this.captured++
+    if (kind === 'capture' && _id) this.noteConquest(this.originId, _id)
   }
 
   /** Görev ilerlemesi: dört kez saniyede kontrol; tamamlanınca ödül ve sıradaki adım. */
@@ -3638,6 +3832,7 @@ class Game {
     this.audio.warning()
     this.toast(`${factionName(f)} ile barışı bozdun: artık savaştasınız!`)
     this.feed('⚔', `${factionName(f)} ile barış bozuldu: savaştasınız`, 'bad')
+    this.callAllies(f, this.originId, 'senin saldırın')
   }
 
   /** "X, Y'ye savaş açtı" haberi: iki ırkı da tanıyorsan, çift başına bir kez. */
@@ -3655,6 +3850,9 @@ class Game {
       if (fresh) {
         this.raceLog(a, `${factionTo(b)} savaş açtı (${where})`)
         this.raceLog(b, `${factionName(a)} saldırdı (${where})`)
+        this.botRel.set(this.pactKey(a, b), Math.min(this.relBetween(a, b), -40))
+        // Savaş açılan taraf müttefiklerini yanına çağırır.
+        if (!this.finLog) this.callAllies(b, a, where)
       }
     }
     if (this.finLog || !this.knownRace(a) || !this.knownRace(b)) return
@@ -3699,6 +3897,7 @@ class Game {
       `Gemi: ${r.ship} — ${r.shipBlurb}`,
       `Karakter: ${CHARACTER[fac].kind}. ${CHARACTER[fac].blurb}`,
       ...this.raceTies(fac),
+      ...this.raceDeals(fac),
       ...this.raceStory(fac, 5),
     ].join('\n')
   }
@@ -3709,6 +3908,20 @@ class Game {
     const foes = ORIGINS.filter((x) => x.id !== fac && x.id !== this.originId && this.knownRace(x.id) && this.atWarBots(fac, x.id)).map((x) => factionName(x.id))
     const n = Object.values(this.colonies).filter((c) => c.owner === fac).length
     return [`Üsler: ${n} · 🤝 ${pals.length ? pals.join(', ') : 'müttefiki yok'}${foes.length ? ` · ⚔ ${foes.join(', ')}` : ''}`]
+  }
+  /** İlişkileri (güçlü olanlar) ve süren anlaşmaları. */
+  raceDeals(fac: OriginId) {
+    if (this.extinct.has(fac)) return []
+    const out: string[] = []
+    const rels = ORIGINS.filter((o) => o.id !== fac && (o.id === this.originId || this.knownRace(o.id)) && !this.extinct.has(o.id))
+      .map((o) => ({ id: o.id, v: Math.round(this.relBetween(fac, o.id)) }))
+      .filter((x) => Math.abs(x.v) >= 25)
+      .sort((a, b) => b.v - a.v)
+      .slice(0, 5)
+      .map((x) => `${x.id === this.originId ? 'sen' : factionName(x.id)} ${x.v > 0 ? '+' : ''}${x.v}`)
+    if (rels.length) out.push(`İlişkileri: ${rels.join(' · ')}`)
+    for (const k of this.contracts) if ((k.lender === fac || k.borrower === fac) && ['travel', 'active', 'due'].includes(k.state)) out.push(this.contractText(k))
+    return out
   }
   /** Son olaylar (katalog geçmişi). */
   raceStory(fac: OriginId, n: number) {
@@ -5064,7 +5277,7 @@ class Game {
       this.camera.lookAt(vE)
     }
     this.snapCamera = false
-    const targetFov = clamp(62 + this.vel.length() * 0.03 + (this.boosting ? 2 : 0) + this.trauma * 2 + this.recoil * 3, 62, 74)
+    const targetFov = clamp(62 + this.vel.length() * 0.03 + (this.boosting ? 2 : 0) + this.trauma * 2 + this.recoil * 3, 62, 74) + (this.sonicT > 0 && this.layer === 'ship' ? 9 * Math.min(1, this.sonicT / 0.8) : 0)
     this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-6 * dt))
     this.camera.updateProjectionMatrix()
     if (this.trauma > 0) {
@@ -5998,6 +6211,13 @@ class Game {
     this.botClock = {}
     this.lostBy.clear()
     this.botWars.clear()
+    this.botRel.clear()
+    this.warCalls = []
+    this.contracts = []
+    this.allyClock = 0
+    this.callCd.clear()
+    this.loanCd.clear()
+    this.restCd.clear()
     this.campaignNews.clear()
     this.clearShots()
     this.squad = []
@@ -10426,8 +10646,12 @@ class Game {
     this.dodgeT = Math.max(0, this.dodgeT - dt)
     if (this.layer !== 'ship') return
     if (this.input.pressed('Tab')) this.cycleTarget()
-    if ((this.input.pressed('KeyB') || (this.input.touchDodge && !this.dodgeWas)) && this.dodgeCd <= 0) this.dodge()
+    // B: çatışmada kaçınma taklası; açık uçuşta süpersonik atılım (ses duvarı).
+    const bEdge = this.input.pressed('KeyB') || (this.input.touchDodge && !this.dodgeWas)
+    if (bEdge && this.fighting() && this.dodgeCd <= 0) this.dodge()
+    else if (bEdge && !this.fighting()) this.sonic()
     this.dodgeWas = this.input.touchDodge
+    this.updateSonic(dt)
     if (this.dodgeT > 0) {
       // Takla: geminin kendi ileri ekseni çevresinde hızlı dönüş.
       qA.setFromAxisAngle(AXIS_Z, (Math.PI * 2 / 0.45) * dt * this.dodgeDir)
@@ -10534,6 +10758,112 @@ class Game {
     this.audio.ui()
   }
 
+  /* ---------- Süpersonik atılım: B (çatışma dışında). 4,5 sn boyunca hız sınırı %10 artar, gemi ileri fırlar;
+     ses duvarı efekti: buhar konisi, genişleyen şok halkası, hız çizgileri, sarsıntı ve patlama sesi. ---------- */
+  sonicT = 0
+  sonicCd = 0
+  private sonicFx: { cone: THREEGroup; ring: Mesh; lines: LineSegments; age: number } | null = null
+  static readonly SONIC_TIME = 4.5
+  static readonly SONIC_CD = 10
+  sonic() {
+    if (this.layer !== 'ship' || this.mode !== 'map') return false
+    if (this.sonicCd > 0) {
+      this.toast(`Süpersonik motor soğuyor: ${Math.ceil(this.sonicCd)} sn`)
+      return false
+    }
+    this.sonicT = Game.SONIC_TIME
+    this.sonicCd = Game.SONIC_CD + Game.SONIC_TIME
+    shipForward(this.quat, vH)
+    const cap = this.speedCap() * 1.1
+    const along = this.vel.dot(vH)
+    this.vel.addScaledVector(vH, Math.max(0, cap - along))
+    this.trauma = Math.min(1, this.trauma + 0.55)
+    this.audio.boom()
+    this.audio.sweep(140, 1400, 0.55, 'sawtooth', 0.07)
+    if (!this.sonicFx) {
+      // Buhar konisi: burundan geriye açılan üç ince halka (koni çizgisi).
+      const coneMat = new MeshBasicMaterial({ color: 0xe8f4ff, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide })
+      const cone = new Group()
+      ;[
+        [0.9, 0],
+        [1.7, -1.3],
+        [2.5, -2.6],
+      ].forEach(([r, z]) => {
+        const m = new Mesh(new TorusGeometry(r, 0.03 + r * 0.012, 6, 40), coneMat)
+        m.position.z = z
+        cone.add(m)
+      })
+      const ringMat = new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide })
+      const ring = new Mesh(new TorusGeometry(1, 0.08, 8, 48), ringMat)
+      const pts: number[] = []
+      for (let i = 0; i < 46; i++) {
+        const a = Math.random() * Math.PI * 2
+        const r = 3 + Math.random() * 9
+        const z = (Math.random() - 0.5) * 40
+        const L = 4 + Math.random() * 7
+        pts.push(Math.cos(a) * r, Math.sin(a) * r, z, Math.cos(a) * r, Math.sin(a) * r, z + L)
+      }
+      const g = new BufferGeometry()
+      g.setAttribute('position', new BufferAttribute(new Float32Array(pts), 3))
+      const lines = new LineSegments(g, new LineBasicMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }))
+      lines.frustumCulled = false
+      cone.frustumCulled = false
+      ring.frustumCulled = false
+      this.mapRoot.add(cone, ring, lines)
+      this.sonicFx = { cone, ring, lines, age: 0 }
+    }
+    this.sonicFx.age = 0
+    this.toast('⚡ Ses duvarı aşıldı!')
+    this.questEvent('sonic')
+    return true
+  }
+  private updateSonic(dt: number) {
+    this.sonicCd = Math.max(0, this.sonicCd - dt)
+    if (this.sonicT > 0) {
+      this.sonicT = Math.max(0, this.sonicT - dt)
+      // İtki: sınırın üstünde kalmak için ileri doğru destek.
+      shipForward(this.quat, vH)
+      this.vel.addScaledVector(vH, 40 * dt)
+      if (this.layer !== 'ship') this.sonicT = 0
+    }
+    const fx = this.sonicFx
+    if (!fx) return
+    fx.age += dt
+    const on = this.sonicT > 0 && this.layer === 'ship'
+    shipForward(this.quat, vH)
+    // Buhar konisi: geminin çevresinde, burnun hemen arkasında; ilk 0,8 sn parlar, sonra söner.
+    const coneK = clamp(1 - fx.age / 0.9, 0, 1)
+    fx.cone.visible = coneK > 0.01 && on
+    if (fx.cone.visible) {
+      fx.cone.position.copy(this.pos).addScaledVector(vH, -0.8)
+      quatFromForward(qA, vH)
+      fx.cone.quaternion.copy(qA)
+      fx.cone.scale.setScalar(0.8 + (1 - coneK) * 0.9)
+      ;((fx.cone.children[0] as Mesh).material as MeshBasicMaterial).opacity = 0.5 * coneK * (0.8 + Math.random() * 0.2)
+    }
+    // Şok halkası: geminin geçtiği yerde genişler.
+    const ringK = clamp(fx.age / 0.75, 0, 1)
+    fx.ring.visible = ringK < 1 && fx.age < 0.8
+    if (fx.ring.visible) {
+      if (fx.age <= dt * 1.5) {
+        fx.ring.position.copy(this.pos)
+        quatFromForward(qA, vH)
+        fx.ring.quaternion.copy(qA)
+      }
+      fx.ring.scale.setScalar(2 + ringK * 26)
+      ;(fx.ring.material as MeshBasicMaterial).opacity = 0.9 * (1 - ringK)
+    }
+    // Hız çizgileri: atılım boyunca geminin çevresinde geriye akar.
+    const k = on ? Math.min(1, this.sonicT / 0.8, (Game.SONIC_TIME - this.sonicT) / 0.2 + 0.2) : 0
+    fx.lines.visible = k > 0.02
+    if (fx.lines.visible) {
+      fx.lines.position.copy(this.pos)
+      quatFromForward(qA, vH)
+      fx.lines.quaternion.copy(qA)
+      fx.lines.position.addScaledVector(vH, -(((fx.age * 60) % 20) - 10))
+      ;(fx.lines.material as LineBasicMaterial).opacity = 0.55 * k
+    }
+  }
   private dodge() {
     this.dodgeCd = 2.6
     this.dodgeT = 0.45
@@ -11108,12 +11438,12 @@ class Game {
   private speedCap() {
     const open = this.openCap()
     const near = Math.min(CRUISE_CAP, open * 0.85)
-    if (this.fighting() || this.layer !== 'ship') return near
+    if (this.fighting() || this.layer !== 'ship') return near * (this.sonicT > 0 ? 1.1 : 1)
     let clear = Infinity
     for (const planet of this.planets) clear = Math.min(clear, this.pos.distanceTo(planet.pos) - planet.def.radius * (planet.def.rings ? 1.7 : 1))
     for (const hole of this.holes) clear = Math.min(clear, this.pos.distanceTo(hole.pos) - (hole.kind === 'hole' ? Math.min(hole.rs * 6, hole.rs + 260) : 60))
     const k = clamp((clear - 260) / 700, 0, 1)
-    return lerp(near, open, k)
+    return lerp(near, open, k) * (this.sonicT > 0 ? 1.1 : 1)
   }
 
 
@@ -11508,6 +11838,8 @@ class Game {
       this.shield = this.shieldMax
       this.powerT = 18
       this.toast(`${planet.def.name}. Evindesin — iyileştin, kısa süre daha sertsin.`)
+    } else if (this.allyRest(planet)) {
+      // Dost ırkın üssüne indin: onarıldın (toast allyRest'te).
     } else if (planet.def.lore) this.toast(planet.def.lore)
     else this.toast(planet.def.kind === 'small' ? `${planet.def.name}. Hafif — zıplama yükselir, havada süzülürsün.` : `${planet.def.name}. Ağır — adım yavaş, zıplama alçak.`)
     // Gemideyken başka bir üssün askerleri canlıysa önce yerlerine kaydedilir.
@@ -11621,7 +11953,7 @@ class Game {
     this.toast(this.squad.length ? `Kalktın. Ekibin (${this.squad.length}) eşlik gemilerinde.` : 'Kalktın.')
     if (!this.tipFly && this.save.settings.guide) {
       this.tipFly = true
-      window.setTimeout(() => this.toast('İpucu: Q / E gemiyi sola / sağa yatırır · Shift hızlandırır · B kaçınma taklası (yana fırlarsın).'), 2600)
+      window.setTimeout(() => this.toast('İpucu: Q / E gemiyi sola / sağa yatırır · Shift hızlandırır · B: çatışmada kaçınma taklası, açık uçuşta süpersonik atılım.'), 2600)
     }
     this.mirrorRun()
     return true
@@ -13695,7 +14027,7 @@ class Game {
     if (!planet || this.mode !== 'map') return false
     const existing = this.colonyHere(planet)
     if (existing) {
-      if (!this.mine(existing)) this.toast(`Bu gezegen ${factionName(existing.owner)} üssü. Çekirdeğine vurup yık (F).`)
+      if (!this.mine(existing)) this.toast(this.hostileToPlayer(existing.owner) ? `Bu gezegen ${factionName(existing.owner)} üssü. Çekirdeğine vurup yık (F).` : `Burası dost ${factionName(existing.owner)} üssü: üs kuramazsın, ama inip onarılabilirsin.`)
       return false
     }
     if (planet.def.landable === false || planet.def.heat) return false
@@ -14017,8 +14349,9 @@ class Game {
   }
 
   /** Üs el değiştirir: yeni sahip düşük seviyeyle başlar, eski taretler ve yerleşimciler gider. */
-  private flipOwner(c: Colony, planet: Planet | null, owner: OriginId) {
-    if (c.owner !== owner) {
+  private flipOwner(c: Colony, planet: Planet | null, owner: OriginId, transfer = false) {
+    if (c.owner !== owner && !transfer) this.noteConquest(owner, c.planetId)
+    if (c.owner !== owner && !transfer) {
       this.lostBy.set(c.planetId, { fac: c.owner, t: this.properTime })
       const homeLost = this.isHomeBase(c)
       const who = (f: OriginId) => (f === this.originId ? 'senin' : factionName(f))
@@ -14793,6 +15126,8 @@ class Game {
       let best = range
       for (const u of this.units) {
         if (!u.alive || u.faction === c.owner) continue
+        // Müttefik ve dost birliklere ateş edilmez.
+        if (u.faction === this.originId ? (mine || !this.hostileToPlayer(c.owner)) : mine ? !this.hostileToPlayer(u.faction) : this.pacted(u.faction, c.owner)) continue
         const d = vK.distanceTo(u.root.position)
         if (d < best) {
           best = d
@@ -14800,7 +15135,7 @@ class Game {
         }
       }
       let atPlayer = false
-      if (!mine) {
+      if (!mine && this.hostileToPlayer(c.owner)) {
         const d = vK.distanceTo(this.pos)
         if (d < Math.min(best, range * 0.8)) {
           best = d
@@ -16459,12 +16794,14 @@ class Game {
       const up = this.worldDir(c.dir, planet, new Vector3())
       const pos = this.surfacePos(up, planet, 2.2, new Vector3())
       this.coreSpots.push({ c, planet, pos, up })
+      // Dost (barış, ticaret, ittifak) üssün taretleri sana ateş etmez.
+      const foeBase = this.hostileToPlayer(c.owner)
       for (const t of c.turrets) {
         if (!t.alive) continue
         const tu = this.worldDir(t.dir, planet, new Vector3())
         const tp = this.surfacePos(tu, planet, 1.8, new Vector3())
         this.turretSpots.push({ c, planet, t, pos: tp, up: tu })
-        if (this.mode !== 'map') continue
+        if (this.mode !== 'map' || !foeBase) continue
         const td = tp.distanceTo(this.pos)
         if (t.kind !== 'hava') {
           // Kara tareti de alçaktan geçen gemiye ateş eder (yaklaşınca gemiyle üs almak kolay olmasın).
@@ -16501,7 +16838,7 @@ class Game {
         }
       }
       const d = pos.distanceTo(this.pos)
-      if (d > 170) continue
+      if (d > 170 || !foeBase) continue
       c.shipCool = (c.shipCool ?? 1.2) - dt
       if (c.shipCool > 0) continue
       c.shipCool = Math.max(0.55, 2.4 - 0.3 * c.level)
@@ -16727,6 +17064,621 @@ class Game {
   /** Son ittifak/ihanet olayları (finalde ve testte kullanılır). */
   diploLog: string[] = []
 
+  /* ---------- İttifak: savaşa çağrı, asker ödünç, fetih payı, dost üste onarım ----------
+     Her ikili (sen dahil) arasında ilişki puanı: seninle olan `rel`, ırklar arası `botRel` (ittifakta ~65, savaşta
+     ~−55). Savaş açılan taraf müttefiklerini çağırır; kabul eden ortak savaşa girer, reddeden ilişkiyi kaybeder
+     (ittifak bozulabilir). Müttefikler birbirine asker ödünç verir: askerler gerçek seferle yol alır, anlaşma
+     "N fetihte bir gezegen verenin" der; süre dolarsa ve fetih eksikse tazminat istenir. */
+  botRel = new Map<string, number>()
+  warCalls: WarCall[] = []
+  contracts: Contract[] = []
+  allySeq = 0
+  allyClock = 0
+  /** Çağrı soğuması: aynı taraf aynı düşmana karşı sık çağırmaz. */
+  callCd = new Map<string, number>()
+  /** Asker isteme soğuması (ırk başına). */
+  loanCd = new Map<string, number>()
+  /** Dost üste onarım soğuması (gezegen başına). */
+  restCd = new Map<string, number>()
+
+  relBetween(a: OriginId, b: OriginId): number {
+    if (a === b) return 100
+    if (a === this.originId) return this.relOf(b).rel
+    if (b === this.originId) return this.relOf(a).rel
+    const v = this.botRel.get(this.pactKey(a, b))
+    if (v !== undefined) return v
+    return this.pacted(a, b) ? 65 : this.atWarBots(a, b) ? -55 : 5
+  }
+  alliedWith(a: OriginId, b: OriginId) {
+    if (a === b) return false
+    if (a === this.originId) return this.relOf(b).ally
+    if (b === this.originId) return this.relOf(a).ally
+    return this.pacted(a, b)
+  }
+  atWarWith(a: OriginId, b: OriginId) {
+    if (a === b) return false
+    if (a === this.originId || b === this.originId) {
+      const r = this.relOf(a === this.originId ? b : a)
+      return !r.ally && !r.vassal && r.rel <= -30
+    }
+    return this.atWarBots(a, b)
+  }
+  /** İlişkiyi değiştir; düşen ittifak bozulur (gerekçesi geçmişe yazılır). */
+  shiftRel(a: OriginId, b: OriginId, d: number, why = '') {
+    if (a === b) return
+    if (a === this.originId || b === this.originId) {
+      const o = a === this.originId ? b : a
+      const r = this.relOf(o)
+      const was = r.ally
+      bump(r, d)
+      if (d < 0) r.trust = Math.max(0, r.trust + d * 0.6)
+      else r.trust = Math.min(100, r.trust + d * 0.3)
+      if (was && !r.ally) {
+        this.raceLog(o, `seninle ittifakı bozuldu${why ? ` (${why})` : ''}`)
+        this.feed('✖', `${factionName(o)} ile ittifakın bozuldu${why ? `: ${why}` : ''}`, 'bad')
+      }
+      return
+    }
+    const k = this.pactKey(a, b)
+    const v = clamp(this.relBetween(a, b) + d, -100, 100)
+    this.botRel.set(k, v)
+    if (this.pacted(a, b) && v < 15) {
+      this.botPacts.delete(k)
+      this.raceLog(a, `${factionName(b)} ile ittifakı bozuldu${why ? ` (${why})` : ''}`)
+      this.raceLog(b, `${factionName(a)} ile ittifakı bozuldu${why ? ` (${why})` : ''}`)
+      this.diploLog.push(`${factionName(a)} ✖ ${factionName(b)}${why ? ` (${why})` : ''}`)
+      if (this.knownRace(a) && this.knownRace(b)) this.feed('✖', `${factionName(a)} ile ${factionName(b)} ittifakı bozuldu${why ? `: ${why}` : ''}`, 'info')
+    }
+  }
+  /** a, b'ye savaş açar (sen de olabilirsin). */
+  declareWarOn(a: OriginId, b: OriginId, where: string) {
+    if (a === b || this.alliedWith(a, b)) return
+    if (a === this.originId || b === this.originId) {
+      const o = a === this.originId ? b : a
+      const r = this.relOf(o)
+      r.known = true
+      r.rel = Math.min(r.rel, -70)
+      r.trade = false
+      r.ally = false
+      if (b === this.originId) this.raceLog(a, `sana savaş açtı (${where})`)
+      return
+    }
+    this.botRel.set(this.pactKey(a, b), Math.min(this.relBetween(a, b), -55))
+    this.warDeclared(a, b, where)
+  }
+  /** Tarafın gücü (sen için: kolonilerin, ekibin, eşlik gemilerin). */
+  partyPower(p: OriginId) {
+    if (p !== this.originId) return this.botPower(p)
+    let n = 0
+    for (const c of Object.values(this.colonies)) if (c && this.mine(c)) n += Math.min(c.pop, this.capOf(c)) + this.shipsOf(c) * 2 + c.turrets.filter((t) => t.alive).length * 2
+    n += this.squad.length + this.units.filter((u) => u.alive && (u.squad || u.assault)).length + this.escorts.length * 2
+    return n
+  }
+  /** Verilebilir asker: her üste en az 4 (senin üslerinde 2) kalır. */
+  freeTroops(p: OriginId) {
+    let n = 0
+    for (const c of Object.values(this.colonies)) {
+      if (!c || c.owner !== p || c.tutorialPost) continue
+      n += Math.max(0, Math.floor(c.pop) - (p === this.originId ? 2 : 4))
+    }
+    return n
+  }
+  /** Tarafın en güçlü savaş düşmanı (yoksa null). */
+  mainFoe(p: OriginId): OriginId | null {
+    let best: OriginId | null = null
+    let bp = -1
+    for (const o of ORIGINS) {
+      if (o.id === p || this.extinct.has(o.id) || !this.atWarWith(p, o.id)) continue
+      const pw = this.partyPower(o.id)
+      if (pw > bp) {
+        bp = pw
+        best = o.id
+      }
+    }
+    if (p !== this.originId && this.atWarWith(p, this.originId) && this.partyPower(this.originId) > bp) best = this.originId
+    return best
+  }
+  private alliesOf(p: OriginId) {
+    const out: OriginId[] = []
+    for (const o of ORIGINS) if (o.id !== p && !this.extinct.has(o.id) && this.alliedWith(p, o.id)) out.push(o.id)
+    if (p !== this.originId && this.relOf(p).ally && !out.includes(this.originId)) out.push(this.originId)
+    return out
+  }
+  private hopsBetween(a: UniId, b: UniId) {
+    const h = this.hopsTo(b, a)
+    return h < 0 ? 9 : h
+  }
+  private allyAlert() {
+    const pending = this.warCalls.some((c) => c.to === this.originId) || this.contracts.some((k) => this.waitingOnPlayer(k))
+    document.getElementById('btn-diplo')?.classList.toggle('alert', pending)
+    if (pending && !must<HTMLElement>('diplo').classList.contains('hidden')) this.renderDiplo()
+  }
+  waitingOnPlayer(k: Contract) {
+    const me = this.originId
+    return (k.state === 'ask' && k.lender === me) || (k.state === 'offer' && k.borrower === me) || (k.state === 'due' && k.borrower === me) || (k.state === 'failed' && k.borrower === me && k.t > 0)
+  }
+
+  /** Savaş açılan taraf müttefiklerini çağırır (sen çağrıldıysan Diplomasi'den yanıtlarsın). */
+  callAllies(victim: OriginId, aggressor: OriginId, where: string, manual = false) {
+    if (this.finLog || victim === aggressor) return 0
+    const key = `${victim}>${aggressor}`
+    if (!manual && (this.callCd.get(key) ?? -1e9) > this.allyClock - 240) return 0
+    this.callCd.set(key, this.allyClock)
+    let n = 0
+    for (const z of this.alliesOf(victim)) {
+      if (z === aggressor || this.extinct.has(z)) continue
+      if (this.atWarWith(z, aggressor)) continue
+      if (this.warCalls.some((c) => c.from === victim && c.to === z && c.foe === aggressor)) continue
+      const quick = Math.random() < 0.3
+      const call: WarCall = { id: ++this.allySeq, from: victim, to: z, foe: aggressor, t: z === this.originId ? CALL_ANSWER : quick ? 1 + Math.random() * 2 : 6 + Math.random() * 34, made: this.allyClock }
+      this.warCalls.push(call)
+      n++
+      this.raceLog(victim, `${factionName(z)}'yi ${factionTo(aggressor)} karşı savaşa çağırdı (${where})`)
+      if (z === this.originId) {
+        this.audio.warning()
+        this.toast(`Müttefikin ${factionName(victim)} seni ${factionTo(aggressor)} karşı savaşa çağırıyor! Diplomasi'den yanıtla (${CALL_ANSWER} sn).`)
+        this.feed('📯', `${factionName(victim)} seni ${factionTo(aggressor)} karşı savaşa çağırıyor`, 'bad')
+      } else if (victim === this.originId) {
+        this.feed('📯', `${factionName(z)}'yi ${factionTo(aggressor)} karşı savaşa çağırdın; düşünüyorlar…`, 'info')
+      } else if (this.knownRace(victim) && this.knownRace(z)) this.feed('📯', `${factionName(victim)}, ${factionName(z)}'yi ${factionTo(aggressor)} karşı savaşa çağırdı`, 'info')
+    }
+    this.allyAlert()
+    return n
+  }
+  /** Çağrının sonucu: kabul edilirse ortak savaş, reddedilirse ilişki düşer. */
+  private resolveCall(call: WarCall, accept: boolean, why: string) {
+    this.warCalls = this.warCalls.filter((c) => c !== call)
+    const { from, to, foe } = call
+    const me = this.originId
+    if (accept) {
+      this.declareWarOn(to, foe, `${factionName(from)} çağrısı`)
+      this.shiftRel(to, from, 8)
+      this.raceLog(to, `${factionName(from)} çağrısına uyup ${factionTo(foe)} savaş açtı`)
+      this.raceLog(from, `${factionName(to)} çağrıya uydu: ${factionName(foe)} ile ortak savaş`)
+      if (to === me) this.toast(`${factionName(from)} ile ortak savaştasın: ${factionName(foe)} artık düşmanın.`)
+      else if (from === me) {
+        this.toast(`${factionName(to)}: "${why}" ${factionTo(foe)} savaş açtılar.`)
+        this.feed('🤝', `${factionName(to)} çağrına uydu: ${factionName(foe)} ile ortak savaş`, 'good')
+      } else if (foe === me) {
+        this.feed('⚔', `${factionName(to)}, ${factionName(from)} çağrısıyla sana savaş açtı`, 'bad')
+        this.audio.warning()
+      } else if (this.knownRace(to) && this.knownRace(from)) this.feed('🤝', `${factionName(to)}, ${factionName(from)} çağrısıyla ${factionTo(foe)} savaş açtı`, 'info')
+    } else {
+      const hit = -(12 + Math.random() * 12)
+      this.shiftRel(to, from, hit, 'savaşa çağrıya uymadı')
+      this.raceLog(to, `${factionName(from)} çağrısını reddetti (${why})`)
+      this.raceLog(from, `${factionName(to)} çağrısını reddetti`)
+      if (from === me) {
+        this.toast(`${factionName(to)} çağrını reddetti: "${why}"`)
+        this.feed('✖', `${factionName(to)} savaşa çağrını reddetti`, 'info')
+      } else if (to === me) this.feed('✖', `${factionName(from)} çağrısını reddettin: ilişkiniz düştü`, 'bad')
+      else if (this.knownRace(to) && this.knownRace(from)) this.feed('✖', `${factionName(to)}, ${factionName(from)} çağrısını reddetti`, 'info')
+    }
+    this.allyAlert()
+  }
+  /** Sen: çağrıya yanıt. */
+  answerCall(id: number, accept: boolean) {
+    const call = this.warCalls.find((c) => c.id === id && c.to === this.originId)
+    if (!call) return false
+    this.resolveCall(call, accept, accept ? 'katıldın' : 'reddettin')
+    return true
+  }
+  private judgeCallFor(call: WarCall) {
+    const { from, to, foe } = call
+    return judgeCall({
+      kind: CHARACTER[to].kind,
+      rel: this.relBetween(to, from),
+      myPower: this.partyPower(to),
+      callerPower: this.partyPower(from),
+      foePower: this.partyPower(foe),
+      myFree: this.freeTroops(to),
+      commonFoe: this.relBetween(to, foe) < -25,
+      pactWithFoe: this.alliedWith(to, foe),
+      roll: Math.random(),
+    })
+  }
+
+  /** Asker ödünç iste (borrower ister, lender karar verir). */
+  requestLoan(borrower: OriginId, lender: OriginId, troops: number, need: number, foe: OriginId | null = this.mainFoe(borrower)) {
+    if (borrower === lender || !this.alliedWith(borrower, lender)) return null
+    if (this.contracts.some((k) => k.borrower === borrower && k.lender === lender && ['ask', 'offer', 'travel', 'active', 'due'].includes(k.state))) return null
+    const k: Contract = { id: ++this.allySeq, lender, borrower, troops, need, foe, state: 'ask', t: lender === this.originId ? DUE_ANSWER : 3 + Math.random() * 20, made: this.allyClock, start: 0, deadline: 0, won: [] }
+    this.contracts.push(k)
+    this.loanCd.set(borrower, this.allyClock)
+    this.raceLog(borrower, `${factionName(lender)}'den ${troops} asker istedi (${need} fetihte 1 gezegen)`)
+    if (lender === this.originId) {
+      this.audio.warning()
+      this.toast(`${factionName(borrower)} senden ${troops} asker istiyor (${need} fetihte 1 gezegen senin). Diplomasi'den yanıtla.`)
+      this.feed('🛡', `${factionName(borrower)} senden ${troops} asker istiyor${foe ? ` (${factionTo(foe)} karşı)` : ''}`, 'info')
+    } else if (borrower === this.originId) this.toast(`${factionName(lender)} isteğini düşünüyor…`)
+    else if (this.knownRace(borrower) && this.knownRace(lender)) this.feed('🛡', `${factionName(borrower)}, ${factionName(lender)}'den ${troops} asker istedi`, 'info')
+    this.allyAlert()
+    return k
+  }
+  private judgeLoanFor(k: Contract) {
+    const foePow = k.foe ? this.partyPower(k.foe) : 0
+    return judgeLoan({
+      kind: CHARACTER[k.lender].kind,
+      greed: PERSONA[k.lender].greed,
+      rel: this.relBetween(k.lender, k.borrower),
+      trust: k.borrower === this.originId ? this.relOf(k.lender).trust : 55,
+      lenderFree: this.freeTroops(k.lender),
+      troops: k.troops,
+      need: k.need,
+      borrowerPower: this.partyPower(k.borrower),
+      // Fetih tek tek üslere: düşmanın bütün gücüyle değil yarısıyla karşılaşılır (ortak savaştaki dostlar da sayılır).
+      foePower: k.foe ? Math.max(1, foePow * 0.55 - this.alliesOf(k.borrower).filter((a) => a !== k.lender && k.foe && this.atWarWith(a, k.foe)).reduce((n, a) => n + this.partyPower(a) * 0.2, 0)) : 1e9,
+      roll: Math.random(),
+    })
+  }
+  private refuseLoan(k: Contract, why: string) {
+    k.state = 'refused'
+    k.note = why
+    this.shiftRel(k.lender, k.borrower, -4)
+    this.raceLog(k.lender, `${factionName(k.borrower)}'e asker vermedi (${why})`)
+    if (k.borrower === this.originId) {
+      this.toast(`${factionName(k.lender)} asker vermedi: "${why}"`)
+      this.feed('✖', `${factionName(k.lender)} asker isteğini reddetti`, 'info')
+    } else if (this.knownRace(k.lender) && this.knownRace(k.borrower)) this.feed('✖', `${factionName(k.lender)}, ${factionName(k.borrower)}'e asker vermedi`, 'info')
+  }
+  /** Ödünç askerler yola çıkar: lender'ın en uygun üssünden borrower'ın cepheye en yakın üssüne gerçek sefer. */
+  private startLoan(k: Contract) {
+    const own = Object.values(this.colonies).filter((c) => c && c.owner === k.lender && !c.tutorialPost && Math.floor(c.pop) - (k.lender === this.originId ? 2 : 4) > 0)
+    const dest = Object.values(this.colonies).filter((c) => c && c.owner === k.borrower && !c.tutorialPost)
+    if (!own.length || !dest.length) {
+      this.refuseLoan(k, 'Yol yok')
+      return
+    }
+    const src = own.sort((a, b) => b.pop - a.pop)[0]
+    const tgt = dest.sort((a, b) => this.hopsBetween(src.universe, a.universe) - this.hopsBetween(src.universe, b.universe) || b.pop - a.pop)[0]
+    const troops = Math.min(k.troops, Math.floor(src.pop) - (k.lender === this.originId ? 2 : 4))
+    if (troops < 1) {
+      this.refuseLoan(k, 'Askerimiz az')
+      return
+    }
+    if (this.shipsOf(src) < 1) src.ships = 1
+    const s = this.launchSortie(src, 'loan', tgt.planetId, tgt.universe, troops, Math.max(1, Math.ceil(troops / 6)))
+    if (!s) {
+      this.refuseLoan(k, 'Yola çıkamadık')
+      return
+    }
+    k.troops = troops
+    k.sortie = s.id
+    k.state = 'travel'
+    this.raceLog(k.lender, `${factionName(k.borrower)}'e ${troops} asker yolladı (${k.need} fetihte 1 gezegen)`)
+    this.raceLog(k.borrower, `${factionName(k.lender)}'den ${troops} asker geliyor`)
+    if (k.borrower === this.originId) {
+      this.toast(`${factionName(k.lender)} kabul etti: ${troops} asker ${src.planetName}'dan ${tgt.planetName} üssüne yola çıktı.`)
+      this.feed('🤝', `${factionName(k.lender)}: ${troops} asker yolda → ${tgt.planetName} (${k.need} fetihte 1 gezegen onların)`, 'good')
+    } else if (k.lender === this.originId) this.feed('🤝', `${troops} askerin ${src.planetName}'dan ${factionName(k.borrower)} üssüne (${tgt.planetName}) yola çıktı`, 'info')
+    else if (this.knownRace(k.lender) && this.knownRace(k.borrower)) this.feed('🤝', `${factionName(k.lender)}, ${factionName(k.borrower)}'e ${troops} asker yolladı`, 'info')
+  }
+  /** Ödünç sefer vardı: askerler borrower'ın üssüne katılır, anlaşmanın süresi başlar. */
+  private loanArrive(s: Sortie) {
+    const k = this.contracts.find((x) => x.sortie === s.id && x.state === 'travel')
+    let c = this.colonies[s.target]
+    if (k && (!c || c.owner !== k.borrower)) c = Object.values(this.colonies).find((x) => x && x.owner === k.borrower && x.universe === s.uid) ?? (undefined as unknown as Colony)
+    this.dropSortie(s)
+    if (!k) return
+    if (!c) {
+      k.state = 'lost'
+      k.note = 'varacak üs kalmadı'
+      return
+    }
+    c.pop += s.troops
+    k.troops = s.troops
+    k.state = 'active'
+    k.start = this.allyClock
+    k.deadline = this.allyClock + LOAN_TIME
+    k.won = []
+    this.raceLog(k.borrower, `${factionName(k.lender)} askerleri (${s.troops}) ${c.planetName} üssüne vardı`)
+    if (k.borrower === this.originId) {
+      this.toast(`${factionName(k.lender)} askerleri (${s.troops}) ${c.planetName} üssüne vardı. Anlaşma başladı: ${LOAN_TIME / 60} dk içinde ${k.need} fetih; biri onların.`)
+      this.feed('🤝', `${s.troops} ödünç asker ${c.planetName} garnizonunda · ${k.need} fetihte 1 gezegen ${factionName(k.lender)}'in`, 'good')
+    } else if (k.lender === this.originId) this.feed('🤝', `Askerlerin ${factionName(k.borrower)} üssüne (${c.planetName}) vardı`, 'info')
+  }
+  /** Sen dost (barış, ticaret, ittifak) bir ırkın üssüne indin: gemin onarılır, iyileşirsin, ekibin toparlanır.
+   *  Üs kuramazsın; aynı gezegende 90 sn'de bir. */
+  allyRest(planet: Planet) {
+    const c = this.colonyHere(planet)
+    if (!c || this.mine(c) || this.hostileToPlayer(c.owner)) return false
+    const last = this.restCd.get(planet.def.id) ?? -1e9
+    if (this.allyClock - last < 90) {
+      this.toast(`${factionName(c.owner)} üssü: dost topraktasın (onarım az önce yapıldı).`)
+      return true
+    }
+    this.restCd.set(planet.def.id, this.allyClock)
+    const fixed = Math.round(this.hullMax - this.hull)
+    this.hull = this.hullMax
+    this.shield = this.shieldMax
+    this.hp = this.hpMax
+    for (const m of this.squad) m.hull = m.hullMax
+    const ally = this.relOf(c.owner).ally
+    this.raceLog(c.owner, `seni ${c.planetName} üssünde ağırladı`)
+    this.toast(`${factionName(c.owner)} üssü (${ally ? 'müttefik' : 'dost'}): gemin onarıldı${fixed > 0 ? ` (+${fixed})` : ''}, ekibin toparlandı. Burada üs kuramazsın.`)
+    this.feed('🛠', `${factionName(c.owner)}'in ${c.planetName} üssünde onarıldın`, 'good')
+    return true
+  }
+  /** Dost üste iniş: gemiler onarılır (sefer başındaki sayıya döner), yaralılar toparlanır; sonra yola devam. */
+  private restArrive(s: Sortie) {
+    const c = this.colonies[s.target]
+    s.rested = true
+    if (c && this.pacted(s.by, c.owner)) {
+      const fixed = s.start - s.ships
+      s.ships = s.start
+      s.troops = Math.round(s.troops * 1.15 + 1)
+      s.hold = 20
+      this.raceLog(s.by, `müttefiki ${factionName(c.owner)}'in ${c.planetName} üssüne inip onarıldı (${fixed} gemi)`)
+      this.raceLog(c.owner, `${factionName(s.by)} filosunu ${c.planetName}'da ağırladı`)
+      if (this.knownRace(s.by) && this.knownRace(c.owner)) this.feed('🛠', `${factionName(s.by)} filosu müttefiki ${factionName(c.owner)}'in ${c.planetName} üssünde onarıldı`, 'info')
+    }
+    s.kind = 'back'
+    s.target = s.goT ?? s.from
+    s.targetUid = s.goU ?? s.uid
+    s.goT = undefined
+    s.goU = undefined
+  }
+  /** Fetih: aktif anlaşmalarda borrower'ın ilerlemesi. */
+  noteConquest(by: OriginId, planetId: string) {
+    for (const k of this.contracts) {
+      if (k.state !== 'active' || k.borrower !== by || k.won.includes(planetId)) continue
+      k.won.push(planetId)
+      if (by === this.originId) this.feed('🤝', `Anlaşma (${factionName(k.lender)}): fetih ${k.won.length}/${k.need}`, 'info')
+    }
+  }
+  /** Payı ver: gezegen lender'a geçer (üssün varsa olduğu gibi, boşsa lender oraya karakol kurmaya gelir). */
+  private payShare(k: Contract, planetId: string) {
+    const c = this.colonies[planetId]
+    k.state = 'done'
+    k.owed = planetId
+    const name = c?.planetName ?? this.defInfo(planetId)?.def.name ?? planetId
+    if (c && c.owner === k.borrower) {
+      this.transferColony(c, k.lender)
+    } else if (!c && k.lender !== this.originId) {
+      const src = Object.values(this.colonies).filter((x) => x && x.owner === k.lender && x.pop >= 5 && this.shipsOf(x) >= 1).sort((a, b) => b.pop - a.pop)[0]
+      const info = this.defInfo(planetId)
+      if (src && info) this.launchSortie(src, 'found', planetId, info.uid, Math.min(6, Math.floor(src.pop) - 3), 1)
+    }
+    this.shiftRel(k.lender, k.borrower, 12)
+    this.raceLog(k.borrower, `anlaşma gereği ${name} gezegenini ${factionTo(k.lender)} verdi`)
+    this.raceLog(k.lender, `${factionName(k.borrower)}'den payını aldı: ${name}`)
+    if (k.lender === this.originId) {
+      this.toast(`${factionName(k.borrower)} sözünü tuttu: ${name} artık senin.`)
+      this.feed('🤝', `Anlaşma tamam: ${name} senin`, 'good')
+    } else if (k.borrower === this.originId) this.feed('🤝', `Anlaşma tamam: ${name}, ${factionTo(k.lender)} geçti`, 'info')
+    else if (this.knownRace(k.lender) && this.knownRace(k.borrower)) this.feed('🤝', `${factionName(k.borrower)} payı ödedi: ${name} → ${factionName(k.lender)}`, 'info')
+  }
+  private breakDeal(k: Contract, why: string) {
+    k.state = 'refused'
+    k.note = why
+    this.shiftRel(k.lender, k.borrower, -35, why)
+    this.raceLog(k.lender, `${factionName(k.borrower)} sözünü tutmadı (${why})`)
+    this.raceLog(k.borrower, `${factionName(k.lender)} ile anlaşmayı bozdu (${why})`)
+    if (this.relBetween(k.lender, k.borrower) < -30 && !this.alliedWith(k.lender, k.borrower)) this.declareWarOn(k.lender, k.borrower, 'bozulan anlaşma')
+    if (k.lender === this.originId) this.feed('✖', `${factionName(k.borrower)} anlaşmayı bozdu: ${why}`, 'bad')
+    else if (k.borrower === this.originId) this.feed('✖', `${factionName(k.lender)} ile anlaşmayı bozdun: ${why}`, 'bad')
+    else if (this.knownRace(k.lender) && this.knownRace(k.borrower)) this.feed('✖', `${factionName(k.borrower)}, ${factionName(k.lender)} ile anlaşmayı bozdu`, 'info')
+  }
+  /** Gezegeni olduğu gibi devret (seviye ve nüfus korunur, taretler yeni sahibine kurulur). */
+  transferColony(c: Colony, to: OriginId) {
+    const lvl = c.level
+    const pop = c.pop
+    const planet = this.planetOf(c)
+    this.flipOwner(c, planet ?? null, to, true)
+    c.level = lvl
+    c.hullMax = coreHullMax(lvl)
+    c.hull = c.hullMax
+    c.pop = Math.max(2, pop)
+    this.lostBy.delete(c.planetId)
+  }
+  /** Sen: anlaşma yanıtları. */
+  answerLoan(id: number, what: 'accept' | 'refuse' | 'pay' | 'give', planetId = '') {
+    const k = this.contracts.find((x) => x.id === id)
+    if (!k) return false
+    const me = this.originId
+    if (k.state === 'ask' && k.lender === me) {
+      if (what === 'accept') {
+        if (this.freeTroops(me) < 1) {
+          this.toast('Verecek askerin yok: üslerinde en az 2 kişi kalmalı.')
+          return false
+        }
+        this.startLoan(k)
+        this.shiftRel(me, k.borrower, 6)
+      } else this.refuseLoan(k, 'reddettin')
+    } else if (k.state === 'offer' && k.borrower === me) {
+      if (what === 'accept') {
+        k.need = k.counter ?? k.need
+        k.counter = undefined
+        this.startLoan(k)
+      } else {
+        k.state = 'refused'
+        k.note = 'karşı teklifi reddettin'
+      }
+    } else if (k.state === 'due' && k.borrower === me) {
+      if (what === 'give') {
+        const pid = planetId || k.won.find((p) => this.colonies[p] && this.mine(this.colonies[p])) || k.won[k.won.length - 1]
+        this.payShare(k, pid)
+      } else this.breakDeal(k, 'payı vermedin')
+    } else if (k.state === 'failed' && k.borrower === me) {
+      if (what === 'pay') {
+        const cost = compensation(k.troops)
+        if (!this.canPay({ energy: cost.energy, ore: cost.ore, crystal: 0 })) {
+          this.toast(`Tazminat: ${cost.energy} enerji, ${cost.ore} maden. Yetmiyor.`)
+          return false
+        }
+        this.energy -= cost.energy
+        this.ore -= cost.ore
+        k.t = 0
+        k.note = 'tazminat ödendi'
+        this.shiftRel(me, k.lender, -4)
+        this.raceLog(k.lender, `tazminatını senden aldı`)
+        this.toast(`${factionName(k.lender)} tazminatı aldı. İlişki biraz soğudu ama kırılmadı.`)
+      } else {
+        k.t = 0
+        k.note = 'tazminatı reddettin'
+        this.shiftRel(me, k.lender, -22, 'tazminatı ödemedin')
+      }
+    } else return false
+    this.allyAlert()
+    return true
+  }
+  /** Sen: müttefikinden asker iste. */
+  askTroops(lender: OriginId, troops: number, need: number) {
+    const foe = this.mainFoe(this.originId)
+    if (!foe) {
+      this.toast('Önce bir savaşın olmalı: kime karşı asker istiyorsun?')
+      return null
+    }
+    return this.requestLoan(this.originId, lender, troops, need, foe)
+  }
+  /** Sen: ittifaktan ayrıl. */
+  leaveAlliance(f: OriginId) {
+    const r = this.relOf(f)
+    if (!r.ally) return false
+    r.ally = false
+    bump(r, -12)
+    r.trust = Math.max(0, r.trust - 15)
+    this.raceLog(f, 'seninle ittifakını bitirdin')
+    for (const k of this.contracts) {
+      if (k.borrower === this.originId && k.lender === f && ['travel', 'active', 'due'].includes(k.state)) this.breakDeal(k, 'ittifaktan ayrıldın')
+      if (k.lender === this.originId && k.borrower === f && k.state === 'ask') this.refuseLoan(k, 'ittifak bitti')
+    }
+    this.toast(`${factionName(f)} ile ittifakı bitirdin. Barış sürüyor ama artık dost değilsiniz.`)
+    this.feed('✖', `${factionName(f)} ile ittifaktan ayrıldın`, 'info')
+    return true
+  }
+
+  /** Her kare: çağrı kararları, anlaşma adımları, ırkların birbirinden asker istemesi. */
+  allianceTick(dt: number) {
+    if (this.finLog) return
+    this.allyClock += dt
+    const me = this.originId
+    for (const call of [...this.warCalls]) {
+      call.t -= dt
+      if (call.t > 0) continue
+      if (call.to === me) this.resolveCall(call, false, 'yanıt vermedin')
+      else if (this.extinct.has(call.to) || this.extinct.has(call.from)) this.warCalls = this.warCalls.filter((c) => c !== call)
+      else {
+        const j = this.judgeCallFor(call)
+        this.resolveCall(call, j.accept, j.why)
+      }
+    }
+    for (const k of this.contracts) {
+      if (k.state === 'ask') {
+        k.t -= dt
+        if (k.t > 0) continue
+        if (k.lender === me) {
+          this.refuseLoan(k, 'yanıt vermedin')
+          continue
+        }
+        const j = this.judgeLoanFor(k)
+        if (j.accept) this.startLoan(k)
+        else if (j.counter || j.offer) {
+          if (j.offer) k.troops = j.offer
+          k.counter = j.counter ?? k.need
+          k.note = j.why
+          if (k.borrower === me) {
+            k.state = 'offer'
+            k.t = DUE_ANSWER
+            this.toast(`${factionName(k.lender)} karşı teklif: "${j.why}" Diplomasi'den yanıtla.`)
+            this.feed('🛡', `${factionName(k.lender)} karşı teklif verdi: ${k.troops} asker, ${k.counter} fetihte 1 gezegen`, 'info')
+          } else {
+            k.need = k.counter
+            k.counter = undefined
+            this.startLoan(k)
+          }
+        } else this.refuseLoan(k, j.why)
+      } else if (k.state === 'offer') {
+        k.t -= dt
+        if (k.t <= 0) {
+          k.state = 'refused'
+          k.note = 'karşı teklif yanıtsız kaldı'
+        }
+      } else if (k.state === 'travel') {
+        if (!this.sorties.some((s) => s.id === k.sortie)) {
+          k.state = 'lost'
+          k.note = 'askerler yolda düştü'
+          this.raceLog(k.lender, `${factionName(k.borrower)}'e giden askerleri yolda düştü`)
+          if (k.borrower === me || k.lender === me) this.feed('✖', `Ödünç askerler (${factionName(k.lender)}) yolda düştü: anlaşma düştü`, 'bad')
+        }
+      } else if (k.state === 'active') {
+        if (k.won.length >= k.need) {
+          k.state = 'due'
+          k.owed = [...k.won].reverse().find((p) => this.colonies[p]?.owner === k.borrower) ?? k.won[k.won.length - 1]
+          k.t = k.borrower === me ? DUE_ANSWER : 4 + Math.random() * 10
+          const nm = this.defInfo(k.owed)?.def.name ?? k.owed
+          this.raceLog(k.lender, `${factionName(k.borrower)}'den payını istedi: ${nm}`)
+          if (k.borrower === me) {
+            this.audio.warning()
+            this.toast(`${factionName(k.lender)} payını istiyor: anlaşma gereği bir gezegen (öneri: ${nm}). Diplomasi'den yanıtla.`)
+            this.feed('🤝', `${factionName(k.lender)} payını istiyor (${k.need} fetih tamam)`, 'info')
+          } else if (k.lender === me) this.feed('🤝', `${factionName(k.borrower)} ${k.need} fethi tamamladı: payın (${nm}) isteniyor`, 'info')
+        } else if (this.allyClock > k.deadline) {
+          k.state = 'failed'
+          k.t = k.borrower === me ? DUE_ANSWER : 3
+          k.note = `süre doldu (${k.won.length}/${k.need} fetih)`
+          this.shiftRel(k.lender, k.borrower, -6)
+          this.raceLog(k.lender, `${factionName(k.borrower)} ile anlaşması başarısız: ${k.note}; tazminat istedi`)
+          if (k.borrower === me) {
+            const cost = compensation(k.troops)
+            this.audio.warning()
+            this.toast(`Anlaşma başarısız (${k.won.length}/${k.need}). ${factionName(k.lender)} tazminat istiyor: ${cost.energy} enerji, ${cost.ore} maden.`)
+          } else if (k.lender === me) this.feed('✖', `${factionName(k.borrower)} anlaşmayı tamamlayamadı (${k.won.length}/${k.need}): tazminat istendi`, 'info')
+        }
+      } else if (k.state === 'due') {
+        k.t -= dt
+        if (k.t > 0) continue
+        if (k.borrower === me) {
+          this.breakDeal(k, 'payı vermedin')
+          continue
+        }
+        const ok = judgeHonor({
+          kind: CHARACTER[k.borrower].kind,
+          greed: PERSONA[k.borrower].greed,
+          rel: this.relBetween(k.borrower, k.lender),
+          trust: k.lender === me ? this.relOf(k.borrower).trust : 55,
+          ratio: this.partyPower(k.borrower) / Math.max(1, this.partyPower(k.lender)),
+          roll: Math.random(),
+        })
+        if (ok && k.owed) this.payShare(k, k.owed)
+        else this.breakDeal(k, 'payı vermedi')
+      } else if (k.state === 'failed' && k.t > 0) {
+        k.t -= dt
+        if (k.t > 0) continue
+        if (k.borrower === me) {
+          k.note = 'tazminat yanıtsız: reddedildi'
+          this.shiftRel(me, k.lender, -22, 'tazminatı ödemedin')
+          continue
+        }
+        const cost = compensation(k.troops).energy / 4
+        if ((this.botStock[k.borrower] ?? 0) >= cost) {
+          this.botStock[k.borrower] = (this.botStock[k.borrower] ?? 0) - cost
+          if (k.lender === me) this.addRes(compensation(k.troops))
+          else this.botStock[k.lender] = (this.botStock[k.lender] ?? 0) + cost
+          k.note = 'tazminat ödendi'
+          this.raceLog(k.borrower, `${factionTo(k.lender)} tazminat ödedi`)
+          if (k.lender === me) this.feed('🤝', `${factionName(k.borrower)} tazminat ödedi: ${this.resText(compensation(k.troops))}`, 'good')
+        } else {
+          k.note = 'tazminat ödenmedi'
+          this.shiftRel(k.borrower, k.lender, -22, 'tazminat ödenmedi')
+        }
+      }
+    }
+    if (this.contracts.length > 40) this.contracts = this.contracts.filter((k) => !['done', 'failed', 'lost', 'refused'].includes(k.state) || this.allyClock - k.made < 1200)
+    this.allyAlert()
+  }
+  /** Irk, seferi için askeri yetmezse müttefikinden asker ister (sen de olabilirsin). */
+  private botAskTroops(f: OriginId, foe: OriginId, short: number) {
+    if ((this.loanCd.get(f) ?? -1e9) > this.allyClock - 240) return false
+    if (this.contracts.some((k) => k.borrower === f && ['ask', 'offer', 'travel', 'active', 'due'].includes(k.state))) return false
+    const allies = this.alliesOf(f).filter((a) => a !== foe && !this.alliedWith(a, foe) && this.freeTroops(a) >= 4)
+    if (!allies.length) return false
+    const lender = allies.sort((a, b) => this.freeTroops(b) - this.freeTroops(a))[0]
+    const troops = Math.max(5, Math.min(20, Math.ceil(short / 5) * 5))
+    const need = 2 + Math.floor(Math.random() * 3)
+    return Boolean(this.requestLoan(f, lender, troops, need, foe))
+  }
+
   /** Bir türün hamlesi (kendi saatinde): karakterine göre ağırlıklı seçim. Karakol seferi (Garibanları yenerek),
    *  üs büyütme, gemi yapma, taret kurma, asker yetiştirme, ticaret, başka sisteme karakol ya da baskın, kaybettiğini
    *  geri alma. Yurdu tehlikedeyse dışarı sefer açmaz. */
@@ -16877,6 +17829,8 @@ class Game {
         const seenDef = this.defenseOf(v) * camp.seen
         const need = Math.ceil((seenDef * (camp.finish ? 1.25 : 1.15)) / Math.max(0.5, this.tierMul(f)))
         const troops = Math.min(Math.floor(base.pop) - 2, Math.max(need, Math.floor(base.pop * 0.6)))
+        // Askeri yetmiyorsa müttefikinden ödünç ister (gerçek seferle gelir; fetih payı anlaşmalı).
+        if (troops * this.tierMul(f) < seenDef * 1.05) this.botAskTroops(f, camp.foe, Math.ceil(seenDef * 1.15 / Math.max(0.5, this.tierMul(f))) - Math.max(0, troops))
         if (troops >= 3 && troops * this.tierMul(f) >= seenDef * 1.05 && (this.botStock[f] ?? 0) >= Game.BOT_COST.raid) {
           add(K(5, 3.5, 2.4, 2.4) * (camp.finish ? 1.3 : 1), () => {
             if (!this.botPay(f, Game.BOT_COST.raid)) return
@@ -17091,7 +18045,7 @@ class Game {
     }
     const tname = this.defInfo(target)?.def.name ?? target
     if ((c.universe === this.universeId || targetUid === this.universeId) && this.knownRace(c.owner)) {
-      this.feed('🚀', `${factionName(c.owner)}: ${c.planetName}'dan ${ships} gemi, ${troops} asker → ${tname} (${kind === 'raid' ? 'baskın' : kind === 'found' ? 'karakol' : 'dönüş'})`, 'info')
+      this.feed('🚀', `${factionName(c.owner)}: ${c.planetName}'dan ${ships} gemi, ${troops} asker → ${tname} (${kind === 'raid' ? 'baskın' : kind === 'found' ? 'karakol' : kind === 'loan' ? 'ödünç asker' : kind === 'rest' ? 'dost üste onarım' : 'dönüş'})`, 'info')
     }
     return s
   }
@@ -17179,6 +18133,9 @@ class Game {
   questTargetColonyPub() {
     return this.questTargetColony()
   }
+  speedCapPub() {
+    return this.speedCap()
+  }
   botClocksPub(dt: number) {
     this.botClocks(dt)
   }
@@ -17209,6 +18166,7 @@ class Game {
       this.clashTick(1)
     }
     for (const b of [...this.brawls]) if (this.brawls.includes(b)) this.brawlTick(b, dt)
+    this.allianceTick(dt)
     if (this.raid?.sid) {
       const s = this.sortieById(this.raid.sid)
       if (s && !s.land) this.raid.t = this.sortieEta(s)
@@ -17270,6 +18228,17 @@ class Game {
   private sortieTick(s: Sortie, dt: number, worldDt: number) {
     if (s.land != null) return
     if (s.ships <= 0 || s.troops < 0) return this.dropSortie(s)
+    // Yaralı dönüş: aynı sistemde müttefik üssü varsa oraya inip onarılır, sonra yoluna devam eder.
+    if (s.kind === 'back' && !s.rested && s.ships < s.start && !s.hold) {
+      const ally = Object.values(this.colonies).find((c) => c && c.universe === s.uid && c.owner !== s.by && this.pacted(s.by, c.owner) && !this.brawls.some((b) => b.planetId === c.planetId))
+      if (ally) {
+        s.goT = s.target
+        s.goU = s.targetUid
+        s.kind = 'rest'
+        s.target = ally.planetId
+        s.targetUid = ally.universe
+      }
+    }
     if (s.hold) {
       s.hold -= dt
       if (s.hold > 0) return
@@ -17338,6 +18307,8 @@ class Game {
 
   /** Hedefe vardı: kendi üssüne katılır, boş gezegende Garibanlarla, dolu gezegende üsle savaşır. */
   private sortieArrive(s: Sortie, instant: boolean) {
+    if (s.kind === 'loan') return this.loanArrive(s)
+    if (s.kind === 'rest') return this.restArrive(s)
     const c = this.colonies[s.target]
     const info = this.defInfo(s.target)
     if (!info) return this.dropSortie(s)
@@ -18125,6 +19096,7 @@ class Game {
       seq: this.warSeq,
       hist: this.raceHistory,
       extinct: [...this.extinct],
+      ally: { rel: [...this.botRel], calls: this.warCalls, contracts: this.contracts, clock: this.allyClock, seq: this.allySeq },
       sorties: this.sorties.map((s) => ({ ...s, pos: this.v3(s.pos), fleetId: undefined })),
       brawls: this.brawls.map((b) => ({ ...b, view: undefined, a: { ...b.a, ldir: this.v3(b.a.ldir) }, b: b.b ? { ...b.b, ldir: this.v3(b.b.ldir) } : null })),
     }
@@ -18137,6 +19109,12 @@ class Game {
     this.warSeq = g.seq ?? 0
     this.raceHistory = (g as { hist?: Partial<Record<OriginId, string[]>> }).hist ?? {}
     this.extinct = new Set((g as { extinct?: OriginId[] }).extinct ?? [])
+    const al = (g as { ally?: { rel: [string, number][]; calls: WarCall[]; contracts: Contract[]; clock: number; seq: number } }).ally
+    this.botRel = new Map(al?.rel ?? [])
+    this.warCalls = al?.calls ?? []
+    this.contracts = al?.contracts ?? []
+    this.allyClock = al?.clock ?? 0
+    this.allySeq = al?.seq ?? 0
     for (const s of g.sorties ?? []) this.sorties.push({ ...s, pos: new Vector3(...s.pos), fleetId: undefined })
     for (const b of g.brawls ?? []) this.brawls.push({ ...b, view: undefined, a: { ...b.a, ldir: new Vector3(...b.a.ldir) }, b: b.b ? { ...b.b, ldir: new Vector3(...b.b.ldir) } : null })
   }
@@ -18433,6 +19411,7 @@ class Game {
           mine: game.mine(c),
           home: Boolean(UNIVERSES[c.universe].planets.find((d) => d.id === c.planetId)?.home),
           tutorial: Boolean(c.tutorialPost),
+          pop: c.pop,
         })),
       homeOf: (id: OriginId) => homeSystem(id),
       origins: () => ORIGINS.map((o) => o.id),
@@ -18457,12 +19436,18 @@ class Game {
         const c = game.colonies[id]
         return c ? { owner: c.owner, pop: Math.floor(c.pop), ships: game.shipsOf(c), level: c.level, turrets: c.turrets.filter((t) => t.alive).length, hull: c.hull, universe: c.universe, def: game.defenseOf(c) } : null
       },
-      setColony: (id: string, v: { pop?: number; ships?: number }) => {
+      setColony: (id: string, v: { pop?: number; ships?: number; owner?: string }) => {
         const c = game.colonies[id]
         if (!c) return false
+        if (v.owner) game.transferColony(c, v.owner as OriginId)
         if (v.pop != null) c.pop = v.pop
         if (v.ships != null) c.ships = v.ships
         return true
+      },
+      killSortie: (id: number) => {
+        const x = game.sorties.find((q) => q.id === id)
+        if (x) x.ships = 0
+        return Boolean(x)
       },
       natives: (id: string) => {
         const info = game.defInfoPub(id)
@@ -18585,6 +19570,76 @@ class Game {
         game.scene.traverse(() => n++)
         return { objs: n, units: game.units.length, alive: game.units.filter((u) => u.alive).length, fleets: game.fleets.length, enemies: game.enemies.length, shots: game.shots?.length ?? -1, brawls: game.brawls.length, heap: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1e6) }
       },
+      sonicNow: () => game.sonic(),
+      damageSortie: (id: number, lose: number) => {
+        const x = game.sorties.find((q) => q.id === id)
+        if (!x) return null
+        x.start = Math.max(x.start, x.ships)
+        x.ships = Math.max(1, x.ships - lose)
+        const fl = x.fleetId ? game.fleets.find((q) => q.id === x.fleetId) : undefined
+        if (fl) fl.count = x.ships
+        return { ships: x.ships, start: x.start, kind: x.kind }
+      },
+      sortieOf: (id: number) => {
+        const x = game.sorties.find((q) => q.id === id)
+        return x ? { id: x.id, by: x.by, kind: x.kind, uid: x.uid, target: x.target, ships: x.ships, start: x.start, troops: x.troops, rested: Boolean(x.rested), hold: x.hold ?? 0 } : null
+      },
+      sonicInfo: () => ({ t: game.sonicT, cd: game.sonicCd, speed: Math.round(game.vel.length()), cap: Math.round(game.speedCapPub()), fov: Math.round(game.camera.fov) }),
+      ally: () => ({
+        calls: game.warCalls.map((c) => ({ ...c })),
+        contracts: game.contracts.map((k) => ({ ...k, won: [...k.won] })),
+        clock: game.allyClock,
+      }),
+      relBetween: (a: string, b: string) => game.relBetween(a as OriginId, b as OriginId),
+      setRelBetween: (a: string, b: string, v: number) => {
+        if (a === game.originId || b === game.originId) game.relOf((a === game.originId ? b : a) as OriginId).rel = v
+        else game.botRel.set(a < b ? `${a}|${b}` : `${b}|${a}`, v)
+      },
+      setPact: (a: string, b: string, on: boolean) => {
+        if (a === game.originId || b === game.originId) {
+          const r = game.relOf((a === game.originId ? b : a) as OriginId)
+          r.known = true
+          if (on) {
+            r.rel = Math.max(r.rel, 70)
+            r.trade = true
+            r.ally = true
+            r.trust = Math.max(r.trust, 60)
+          } else {
+            r.ally = false
+            r.trade = false
+          }
+          return
+        }
+        const k = a < b ? `${a}|${b}` : `${b}|${a}`
+        if (on) {
+          game.botPacts.add(k)
+          game.botWars.delete(k)
+          game.botRel.set(k, 65)
+        } else game.botPacts.delete(k)
+      },
+      alliedWith: (a: string, b: string) => game.alliedWith(a as OriginId, b as OriginId),
+      atWarWith: (a: string, b: string) => game.atWarWith(a as OriginId, b as OriginId),
+      declareWar: (a: string, b: string) => game.declareWarOn(a as OriginId, b as OriginId, 'test'),
+      callAllies: (victim: string, aggressor: string) => game.callAllies(victim as OriginId, aggressor as OriginId, 'test', true),
+      answerCall: (id: number, yes: boolean) => game.answerCall(id, yes),
+      requestLoan: (b: string, l: string, troops: number, need: number, foe?: string) => game.requestLoan(b as OriginId, l as OriginId, troops, need, (foe ?? game.mainFoe(b as OriginId)) as OriginId | null)?.id ?? null,
+      answerLoan: (id: number, what: 'accept' | 'refuse' | 'pay' | 'give', pid?: string) => game.answerLoan(id, what, pid ?? ''),
+      askTroops: (l: string, troops: number, need: number) => game.askTroops(l as OriginId, troops, need)?.id ?? null,
+      leaveAlliance: (f: string) => game.leaveAlliance(f as OriginId),
+      noteConquest: (by: string, pid: string) => game.noteConquest(by as OriginId, pid),
+      freeTroops: (f: string) => game.freeTroops(f as OriginId),
+      partyPower: (f: string) => Math.round(game.partyPower(f as OriginId)),
+      allyClockAdd: (sec: number) => {
+        game.allyClock += sec
+        return game.allyClock
+      },
+      contractTexts: () => game.contracts.map((k) => game.contractText(k)),
+      diploHtml: () => {
+        game.renderDiplo()
+        return document.getElementById('diplo-list')?.textContent ?? ''
+      },
+      allyRestHere: () => (game.footPlanet ? game.allyRest(game.footPlanet) : false),
+      shipHull: () => ({ hull: Math.round(game.hull), max: game.hullMax }),
       powerOf: (f: string) => Math.round(game.botPower(f as OriginId)),
       worldAdvance: (sec: number, step = 0.5) => {
         for (let k = 0; k < sec / step; k++) {

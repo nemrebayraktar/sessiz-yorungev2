@@ -45,6 +45,8 @@ if (c0) errors.push(`campaign without war ${JSON.stringify(c0)}`)
 
 // Savaşta ve üstün: önce yan koloni.
 await S(([id]) => window.__sessiz.setColony(id, { pop: 14, ships: 2 }), [bHome.id])
+// B'nin müttefikleri yardıma gelmesin (sefer mantığını yalın sına): B'nin ittifaklarını kaldır.
+await S((b) => { for (const o of window.__sessiz.origins()) if (o !== b) window.__sessiz.setPact(b, o, false) }, B)
 await S(([a, b]) => window.__sessiz.botWarNow(a, b), [A, B])
 const pw = await S(([a, b]) => [window.__sessiz.powerOf(a), window.__sessiz.powerOf(b)], [A, B])
 const c1 = await S((f) => window.__sessiz.campaignOf(f), A)
