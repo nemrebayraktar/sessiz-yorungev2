@@ -205,7 +205,7 @@ export const QUESTS: QuestText[] = [
     chapter: 'Bölüm 1 · Evin',
     title: 'Üssünü güçlendir',
     story: 'Çekirdeğin yanında üssü büyütürsün. Taret (enerji + 2 maden) üssü korur; yükseltme (B) nüfus, kışla ve atölye açar.',
-    hint: 'Çekirdeğin yanında T: kara tareti kur. B: üssü yükselt (yerde B üs işidir; gemide B kaçınma taklasıdır).',
+    hint: 'Çekirdeğin yanında T: kara tareti kur. B: üssü yükselt (yerde B üs işidir; gemide B tam itki, R kaçınma taklası).',
     touch: 'Çekirdeğin yanında Taret ya da Üs düğmesi.',
   },
   {
@@ -269,7 +269,7 @@ export const QUESTS: QuestText[] = [
     chapter: 'Bölüm 3 · Kendi sistemin',
     title: '{target} yörüngesini temizle',
     story: 'İkinci gezegenin yörüngesinde Garibanların hurda gemileri dolaşıyor. Bu sefer gemiyle, havadan temizle.',
-    hint: '◆ gezegene uç; yaklaşınca savaş başlar. Sol tık ateş, Tab hedef seç, F kilitlen. B: kaçınma taklası (gemi yana fırlar, mermiden kurtulursun).',
+    hint: '◆ gezegene uç; yaklaşınca savaş başlar. Sol tık ateş, Tab hedef seç, F kilitlen. R: kaçınma taklası (gemi yana fırlar, mermiden kurtulursun); B: tam itki ile kaç.',
     touch: '◆ gezegene uç; Ateş düğmesiyle hurda gemileri düşür.',
   },
   {

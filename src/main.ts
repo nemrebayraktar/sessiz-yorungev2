@@ -8,8 +8,10 @@ import '@fontsource/outfit/latin-500.css'
 import '@fontsource/outfit/latin-ext-500.css'
 import './style.css'
 import { boot } from './game'
+import { initDevMode } from './devmode'
 
 boot()
+initDevMode()
 
 // Ana ekrana eklenebilir uygulama (PWA): yalnız derlenmiş sürümde, göreli yolla (GitHub Pages alt klasörü için).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

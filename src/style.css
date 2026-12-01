@@ -1083,3 +1083,23 @@ body.fin-giant #cine-skip { display: none; }
 .loan-row select { background: rgba(10, 12, 18, 0.8); color: inherit; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; padding: 5px 6px; font: inherit; font-size: 13px; max-width: 100%; }
 #btn-diplo.alert { border-color: #e9b44c; color: #ffd78a; box-shadow: 0 0 0 2px rgba(233, 180, 76, 0.45); animation: diploPulse 1.2s ease-in-out infinite; }
 @keyframes diploPulse { 50% { box-shadow: 0 0 0 6px rgba(233, 180, 76, 0.12); } }
+.diplo-help { margin-top: 8px; }
+.diplo-help summary { cursor: pointer; color: #e9b44c; font-size: 13px; }
+.diplo-help .fine { margin: 4px 0; }
+
+/* Geliştirici modu (yalnız ?gelistirici ile ya da konsolda hile.ac()). */
+.dev-toggle { position: fixed; left: 10px; bottom: 10px; z-index: 9000; padding: 6px 10px; border-radius: 8px; border: 1px solid #ff7a5a; background: rgba(40, 10, 6, 0.85); color: #ffb39e; font: 700 12px/1 inherit; letter-spacing: 0.1em; cursor: pointer; }
+.dev-panel { position: fixed; left: 10px; bottom: 48px; z-index: 9000; width: min(560px, calc(100vw - 20px)); max-height: min(78vh, 720px); display: flex; flex-direction: column; background: rgba(12, 10, 14, 0.94); border: 1px solid rgba(255, 122, 90, 0.5); border-radius: 12px; color: #eee; font-size: 13px; }
+.dev-panel.hidden { display: none; }
+.dev-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); color: #ffb39e; }
+.dev-note { margin: 4px 12px; color: #ffd78a; }
+.dev-body { overflow: auto; padding: 4px 12px 12px; }
+.dev-body h4 { margin: 10px 0 4px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #ff9f85; }
+.dev-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0; align-items: center; }
+.dev-row button, .dev-row select { font: inherit; font-size: 12px; padding: 4px 7px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.06); color: inherit; cursor: pointer; max-width: 100%; }
+.dev-race { border-top: 1px solid rgba(255, 255, 255, 0.07); padding: 4px 0; }
+.dev-race-head { margin: 2px 0; color: #cfe8ff; }
+.can-do { border-left: 3px solid #6aa7c9; padding: 4px 8px; margin: 6px 0; background: rgba(106,167,201,0.08); white-space: normal; }
+.can-do.s-savaş { border-color: #d9534f; background: rgba(217,83,79,0.08); }
+.can-do.s-gergin { border-color: #e9b44c; background: rgba(233,180,76,0.08); }
+.can-do.s-müttefik, .can-do.s-ticaret { border-color: #5cb85c; background: rgba(92,184,92,0.08); }

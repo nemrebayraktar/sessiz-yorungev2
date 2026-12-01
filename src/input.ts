@@ -71,6 +71,8 @@ export class Input {
   touchSkill = false
   touchOrder = false
   touchDodge = false
+  /** Tam kapasite uçuş (B). */
+  touchBurst = false
   touchCam = false
   locked = false
   private readonly el: HTMLElement
@@ -275,6 +277,7 @@ export class Input {
       skill: 'touchSkill',
       order: 'touchOrder',
       dodge: 'touchDodge',
+      burst: 'touchBurst',
       cam: 'touchCam',
     }
     root.querySelectorAll<HTMLButtonElement>('button[data-act]').forEach((btn) => {
