@@ -24,8 +24,13 @@ import {
   SRGBColorSpace,
   TorusGeometry,
   Vector2,
+  Box3,
+  LOD,
 } from 'three'
 import { shieldFrag, shieldVert } from './shaders'
+import { buildCreature } from './creatures'
+import { originLook } from './species'
+import type { OriginId } from './origins'
 import { SHIP_STYLE, buildNeonBody } from './ships'
 
 let glowTex: CanvasTexture | null = null
@@ -1506,37 +1511,120 @@ export function buildTurret(form: string, color: number, kind: 'kara' | 'hava', 
   return { root, head }
 }
 
-/** Irkın pilotu kokpitte: gemi gövdesinin üstünde açık cam kubbe içinde o ırkın kafası ve omuzları görünür
- *  (düşman ve eşlik gemilerinde; savaşta kimin sürdüğü belli olsun). [x, y, z, ölçek] — kubbenin yeri. */
+/** Irkın pilotu kokpitte: gemi gövdesinin üstünde cam kubbe içinde o ırkın kendi karakteri (yerde yürüyen
+ *  modelin aynısı) oturur, kollarıyla dümeni tutar. Yakından ayrıntılı model, uzaktan sade siluet, çok uzakta
+ *  hiç çizilmez (LOD). [x, y, z, boy] — kubbenin yeri ve pilotun görünen boyu (gemi birimi). */
 const SEAT: Record<string, [number, number, number, number]> = {
-  earth: [0, 0.32, -1.0, 0.3],
-  mars: [0, 0.66, -0.7, 0.34],
-  proxima: [0, 0.2, -0.7, 0.3],
-  alpha: [0, 0.32, 0, 0.42],
-  trappist: [0, 0.78, -0.15, 0.32],
-  k218: [0, 0.86, -0.25, 0.36],
-  kepler186: [0, 0.78, 0.05, 0.34],
-  gliese: [0, 1.02, -0.2, 0.36],
-  kepler452: [0, 0.34, -0.75, 0.3],
-  tombis: [0, 0.42, -0.5, 0.4],
+  earth: [0, 0.2, -1.0, 0.9],
+  mars: [0, 0.62, -0.7, 0.9],
+  proxima: [0, 0.16, -0.75, 0.82],
+  alpha: [0, 0.4, 0, 1.05],
+  trappist: [0, 0.7, -0.15, 0.85],
+  k218: [0, 0.78, -0.25, 0.92],
+  kepler186: [0, 0.5, -0.4, 0.88],
+  gliese: [0, 0.9, -0.2, 0.92],
+  kepler452: [0, 0.26, -0.8, 1.05],
+  tombis: [0, 0.66, -0.55, 0.98],
 }
+
+/** Ayrıntılı pilot: ırkın gerçek karakteri, bacaksız (koltuğa gömülü), kollar ileride dümende. Boyu `h`. */
+function seatedPilot(kind: string, h: number) {
+  const holder = new Group()
+  const rig = buildCreature(originLook((SEAT[kind] ? kind : 'earth') as OriginId))
+  rig.legL.removeFromParent()
+  rig.legR.removeFromParent()
+  // Kollar öne uzanır (dümen), hafifçe içe.
+  rig.armL.rotation.set(-1.15, 0, 0.18)
+  rig.armR.rotation.set(-1.15, 0, -0.18)
+  rig.root.updateMatrixWorld(true)
+  const box = new Box3().setFromObject(rig.root)
+  const tall = Math.max(0.1, box.max.y - box.min.y)
+  const k = h / tall
+  rig.root.scale.setScalar(k)
+  // Gövdenin alt üçte biri koltuğun içinde kalır; kafa ve omuzlar kubbede görünür.
+  rig.root.position.y = -box.min.y * k - h * 0.38
+  // Öne (−z) bakar.
+  rig.root.rotation.y = Math.PI
+  holder.add(rig.root)
+  holder.userData.rig = rig
+  return holder
+}
+
+/** Uzak siluet: aynı renklerde basit kafa + gövde (az parça). */
+function farPilot(kind: string, h: number) {
+  const g = buildPilot(kind)
+  g.rotation.y = Math.PI
+  const s = h / 1.6
+  g.scale.setScalar(s)
+  g.position.y = -h * 0.38
+  return g
+}
+
 export function addPilotSeat(root: Group, kind: string) {
-  const [x, y, z, s] = SEAT[kind] ?? SEAT.earth
+  const [x, y, z, h] = SEAT[kind] ?? SEAT.earth
   const seat = new Group()
   seat.name = 'pilot-seat'
-  const pilot = buildPilot(kind)
-  // Pilot öne (−z) bakar: kafası kubbede, gövdesi gemiye gömülü.
-  pilot.rotation.y = Math.PI
-  pilot.scale.setScalar(s)
-  pilot.position.y = -0.62 * s * (kind === 'alpha' || kind === 'tombis' ? 1.15 : 1)
-  const dome = new Mesh(
-    new SphereGeometry(0.62 * s * 1.25 + 0.06, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2),
-    new MeshStandardMaterial({ color: 0xcfeaff, metalness: 0.1, roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false }),
-  )
-  dome.scale.set(1, 1.05, 1.3)
-  dome.renderOrder = 3
-  seat.add(pilot, dome)
-  seat.position.set(x, y, z)
+  const look = SEAT[kind] ? originLook(kind as OriginId) : originLook('earth')
+  const tint = look.body ?? 0x8fd0c6
+  // Geminin kendi süs parçaları (beyin, tomurcuk) pilotun yerini kapatmasın.
+  for (const n of ['brain', 'bud', 'bud-glow']) {
+    const o = root.getObjectByName(n)
+    if (o) o.visible = false
+  }
+  // Koltuk: koyu sırtlık ve oturak, önde ırk renginde parlayan konsol ve dümen.
+  const dark = new MeshStandardMaterial({ color: 0x1c2028, metalness: 0.5, roughness: 0.5 })
+  // Sırtlık ırk renginde hafif parlar: koyu tenli pilotlar da (Gölge, Kızıl) kubbede seçilsin.
+  const backMat = new MeshBasicMaterial({ color: new Color(tint).lerp(new Color(0x9ab0c8), 0.5).multiplyScalar(0.55) })
+  // Alçak sırtlık: arkadan bakınca (eşlik gemileri önünde uçarken) kafa ve omuzlar görünür.
+  const back = new Mesh(new BoxGeometry(h * 0.6, h * 0.44, h * 0.1), backMat)
+  back.position.set(0, -h * 0.08, h * 0.28)
+  const tub = new Mesh(new CylinderGeometry(h * 0.42, h * 0.36, h * 0.2, 16), dark)
+  tub.position.y = -h * 0.3
+  const glowMat = new MeshBasicMaterial({ color: new Color(tint).lerp(new Color(0xffffff), 0.35) })
+  const panel = new Mesh(new BoxGeometry(h * 0.56, h * 0.06, h * 0.18), glowMat)
+  panel.position.set(0, -h * 0.14, -h * 0.4)
+  panel.rotation.x = -0.5
+  const yoke = new Mesh(new TorusGeometry(h * 0.12, h * 0.022, 6, 14, Math.PI), dark)
+  yoke.position.set(0, -h * 0.04, -h * 0.3)
+  seat.add(back, tub, panel, yoke)
+  const lod = new LOD()
+  lod.name = 'pilot-lod'
+  lod.addLevel(seatedPilot(kind, h), 0)
+  lod.addLevel(farPilot(kind, h), 150)
+  lod.addLevel(new Group(), 450)
+  seat.add(lod)
+  // Cam: geminin kendi kanopisi varsa pilotu alacak kadar büyür ve berraklaşır; yoksa kubbe eklenir.
+  const glass = new MeshStandardMaterial({ color: 0xdff2ff, metalness: 0.2, roughness: 0.02, transparent: true, opacity: 0.12, depthWrite: false })
+  const canopy = root.getObjectByName('canopy') as Mesh | undefined
+  let px = x
+  let py = y
+  let pz = z
+  if (canopy) {
+    const r0 = (canopy.geometry as SphereGeometry).parameters?.radius ?? 0.5
+    const old = canopy.material as MeshStandardMaterial
+    glass.color.copy(old.color).lerp(new Color(0xffffff), 0.6)
+    canopy.material = glass
+    old.dispose()
+    canopy.renderOrder = 3
+    // Kanopinin tabanı koltuğun hemen altında; pilotun kafası içine sığar.
+    canopy.scale.set(Math.max(canopy.scale.x, (h * 0.56) / r0), (h * 0.76) / r0, Math.max(canopy.scale.z, (h * 0.78) / r0))
+    canopy.position.y = Math.max(canopy.position.y, y) - h * 0.06
+    px = canopy.position.x
+    py = canopy.position.y + h * 0.06
+    pz = canopy.position.z
+  } else {
+    const dome = new Mesh(new SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), glass)
+    dome.scale.set(h * 0.56, h * 0.76, h * 0.78)
+    dome.position.y = -h * 0.06
+    dome.renderOrder = 3
+    seat.add(dome)
+  }
+  const rim = new Mesh(new TorusGeometry(1, 0.05, 6, 32), new MeshStandardMaterial({ color: tint, metalness: 0.7, roughness: 0.3, emissive: tint, emissiveIntensity: 0.35 }))
+  rim.rotation.x = Math.PI / 2
+  rim.scale.set(h * 0.57, h * 0.79, h * 0.57)
+  rim.position.y = -h * 0.06
+  seat.add(rim)
+  seat.position.set(px, py, pz)
   root.add(seat)
   return seat
 }

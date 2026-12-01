@@ -1108,3 +1108,4 @@ body.fin-giant #cine-skip { display: none; }
 /* Günlük paneli sabit boyda: içerik uzunluğu değişince başlık ve "Bu görevi atla" yerinden oynamaz. */
 #journal > .panel { height: min(640px, 86vh); max-height: 86vh; }
 #journal-body .quest-skip { width: auto; min-width: 0; align-self: flex-end; margin: 0 0 2px; padding: 6px 12px; font-size: 13px; }
+.dev-tag { position: fixed; left: 64px; bottom: 14px; z-index: 9000; padding: 3px 8px; border-radius: 6px; background: rgba(40, 10, 6, 0.7); color: #ffb39e; font-size: 11px; letter-spacing: 0.08em; pointer-events: none; }

@@ -107,7 +107,7 @@ if (!pD.parts.some((p) => p.startsWith('legend-earth-weapon'))) errors.push(`leg
 if (!(pD.weaponMul > pC.weaponMul * 1.2)) errors.push('legend weak')
 await S(() => window.__sessiz.openUpgradesNow())
 const upUi = await S(() => ({ tabs: document.querySelectorAll('.up-tab').length, cards: document.querySelectorAll('.up-card').length }))
-if (upUi.tabs !== 5 || upUi.cards < 1) errors.push(`upgrade UI ${JSON.stringify(upUi)}`)
+if (upUi.tabs !== 6 || upUi.cards < 1) errors.push(`upgrade UI ${JSON.stringify(upUi)}`)
 await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/parts.png` : '/dev/null' }).catch(() => {})
 await S(() => {
   window.__sessiz.stepMap(0)

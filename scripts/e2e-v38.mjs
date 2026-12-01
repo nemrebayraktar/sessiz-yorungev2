@@ -63,14 +63,14 @@ if (races.some((r) => !r.known)) errors.push('reveal all did not work')
 // Işınlan: Güneş Sistemi, Ay'a in.
 await S(() => {
   const p = document.querySelector('.dev-panel')
-  const sels = p.querySelectorAll('section:nth-of-type(2) select')
+  const sels = [...p.querySelectorAll('section')].find((s) => s.querySelector('select option[value="gunes"]')).querySelectorAll('select')
   sels[0].value = 'gunes'
   sels[0].dispatchEvent(new Event('change'))
 })
 await page.waitForTimeout(300)
 await S(() => {
   const p = document.querySelector('.dev-panel')
-  const sels = p.querySelectorAll('section:nth-of-type(2) select')
+  const sels = [...p.querySelectorAll('section')].find((s) => s.querySelector('select option[value="gunes"]')).querySelectorAll('select')
   sels[1].value = 'ay'
 })
 await clickDev('İn')

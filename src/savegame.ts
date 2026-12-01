@@ -1,7 +1,8 @@
 /* Kayıt / Devam et: oyunun tüm kalıcı durumu tarayıcıya otomatik kaydedilir (localStorage).
    Sahne nesneleri (mesh) kaydedilmez; yüklemede yeniden kurulur. */
+import { DEV_MODE } from './devflag'
 
-export const SAVE_KEY = 'sessiz-yorunge-save2'
+export const SAVE_KEY = DEV_MODE ? 'sessiz-yorunge-save2-gelistirici' : 'sessiz-yorunge-save2'
 export const SAVE_VERSION = 1
 
 export type V3 = [number, number, number]

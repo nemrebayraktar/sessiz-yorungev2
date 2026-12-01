@@ -1,3 +1,4 @@
+import { DEV_MODE } from './devflag'
 export type Settings = {
   easy: boolean
   volume: number
@@ -19,7 +20,7 @@ export type SaveData = {
   settings: Settings
 }
 
-const KEY = 'sessiz-yorunge-v1'
+const KEY = DEV_MODE ? 'sessiz-yorunge-v1-gelistirici' : 'sessiz-yorunge-v1'
 
 const defaults = (): SaveData => ({
   best: 0,

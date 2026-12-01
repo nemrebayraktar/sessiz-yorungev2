@@ -511,3 +511,25 @@ Kurallar `src/alliance.ts` (saf: `judgeCall`, `judgeLoan`, `judgeHonor`, `compen
 - **Günlük**: "Bu görevi atla" Görev sekmesinde hep sekmelerin hemen altında, sağda; günlük paneli sabit boyda (içerik uzayınca hiçbir şey kaymaz).
 - Testler: savaştaki filo 70 birimde saldırdığı için v12 (ekip–yerli adımı öncesi filolar temizlenir) ve v24 (ilk karşılaşma I ile açılır) güncellendi.
 - Test: `scripts/e2e-v40.mjs`.
+
+### Aşama 36 (v33): Roket menzili ve Roket yuvası
+- **Menzil gidilen yolla ölçülür** (`Shot.range`/`dist`): taban 130 birim (`ROCKET_RANGE`). Geminin hızı roketi hızlandırır ama menzile yalnız yarısı kadar eklenir; eskiden süreyle sınırlı olduğu için hızlı gemiden atılan roket ~700 birim gidiyordu.
+- **Roket yuvası** (geliştirme panelinde 6. sekme, tuş 6), her kademede iki seçenek, ikisi de +8·k menzil:
+  - *Geniş başlık*: patlama alanı %15·k geniş (toplanır); menzil sonunda havada patlarken çevresindekileri de vurur; yerde sıçrama alanı da büyür.
+  - *Yanıcı başlık*: vurduğu düşman gemi, taret/çekirdek (`baseBurns`) ve yerdeki alev (`fires.burn`) **2 sn** hafifçe yanar (yarım saniyede bir; vuruşun %7·k'si/sn). Yanma ekranı sarsmaz, çekirdeği yörünge tabanının (%30) altına indirmez; dostlar yanmaz.
+  - Efsane: +22 menzil, alan +%20, yanma. En üst seviyede menzil 200 (durağanken), alan ×1,8'i geçmez.
+- Test: `scripts/e2e-v41.mjs`.
+
+### Aşama 37 (v33): Kokpitte ırkın gerçek pilotu, işe yarayan F kilidi, ışınlanmayan karşılaşma
+- **Pilot** (`addPilotSeat`, meshes.ts): kubbede o ırkın yerde yürüyen karakterinin aynısı (`buildCreature(originLook)`) oturur; bacaklar koltukta, kollar dümende. Alçak, ırk renginde hafif parlayan sırtlık (koyu tenliler seçilsin), konsol, dümen, ırk renginde kubbe çerçevesi. Geminin kendi kanopisi varsa (Dünya, Altın, Tombiş, Koca kafa) pilotu alacak kadar büyür ve berraklaşır; Koca kafa'nın beyni ve Filiz'in tomurcuğu gizlenir (ships.ts'te `canopy`/`brain`/`bud` birleştirilmez). LOD: 150 birime kadar ayrıntılı, 450'ye kadar sade siluet, ötesinde çizilmez.
+- **F kilidi**: kilitliyken hedef normal modda seri silahta ~14°, ağır silahta ~9° koninin içindeyse atış onun gideceği yere (öne alarak) gider. Roket kilitli hedefe dönüş hızı sınırlı (4,2 rad/sn) güdümle gider (kilitsizken normal modda düz). Ekranda kilitli hedefin uzaklığı ve "menzilde / menzil dışı" yazar.
+- **Karşılaşma**: haritadaki filo, çatışmada çıkacak gemi sayısı kadar (en çok 8, kama düzeninde, savaştaki boyda) görünür (`combatSize`). Çatışma başlayınca düşman gemileri tam bu gemilerin yerinden, filonun yönü ve hızıyla doğar; yumuşak dönüşle savaş yerlerine dağılır. Eşlik gemilerin savaş yerine hız sınırlı uçarak geçer.
+- Test: `scripts/e2e-v42.mjs`.
+
+### Aşama 38 (v33): Geliştirici portalı
+- Adres: oyunun adresine `?gelistirici` eklenir (ör. `https://nemrebayraktar.github.io/sessiz-yorungev2/?gelistirici`). Konsolda `hile.ac()` normal oyunda bu adrese geçer.
+- **Ayrı kayıt** (`devflag.ts`, `DEV_MODE`): portal `sessiz-yorunge-save2-gelistirici` ve `sessiz-yorunge-v1-gelistirici` anahtarlarını kullanır; gerçek oyunun kaydına dokunmaz.
+- Açılınca: sınırsız kaynak (açık), oyun başlayınca bütün ırklar tanınır ve bütün silahlar açılır, gemi parçaları bedava ve geliştirme ekranı her yerde açılır (`devFree`).
+- Panel (sol alttaki DEV ya da ` tuşu): Genel (kaynak, ölümsüz, dünya ileri sar, ekip +10/+50, üsse asker), **Gemi** (geliştirme ekranı, hepsi en üst 1./2. seçenekler, sıfırla, bütün silahlar), **Herkesle** (barış/ticaret/müttefik/savaş), Işınlan, ırk ırk ilişki/ittifak/savaş/çağrı/asker, ırklar arası ittifak ve savaş, diplomasi günlüğü.
+- Eski v3–v6 sınamaları (önsöz kartından önce yazılmış) v32'de de geçmiyordu; tam test v7–v43.
+- Test: `scripts/e2e-v43.mjs` (bütün ırk pilotları, yancı gemiler, portal, gerçek kaydın korunması).

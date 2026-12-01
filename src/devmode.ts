@@ -1,5 +1,6 @@
-/* Geliştirici modu (geçici test ortamı): normal oyunu değiştirmez; yalnız adres çubuğunda `?gelistirici` varsa
-   ya da konsolda `hile.ac()` yazılınca açılır. Sınırsız kaynak, ölümsüzlük, ışınlanma, asker basma, dünyayı ileri
+/* Geliştirici portalı (geçici test ortamı): normal oyunu değiştirmez; yalnız adres çubuğunda `?gelistirici` varsa
+   açılır (konsolda `hile.ac()` o adrese geçer). Kendi kayıt anahtarlarını kullanır: gerçek oyunun kaydına dokunmaz.
+   Açılınca: sınırsız kaynak, bedava ve her yerde gemi geliştirme, bütün silahlar, bütün ırklar tanınmış. Sınırsız kaynak, ölümsüzlük, ışınlanma, asker basma, dünyayı ileri
    sarma ve diplomasinin her durumunu tek tuşla kurma. Panel: ekranın sol altındaki DEV düğmesi ya da ` tuşu. */
 
 type Api = Record<string, (...a: never[]) => unknown>
@@ -12,8 +13,11 @@ const call = <T = unknown>(name: string, ...args: unknown[]): T | undefined => {
   return f ? f(...args) : undefined
 }
 
+import { DEV_MODE } from './devflag'
+
 let on = false
-let infinite = false
+let infinite = true
+let autoFor = ''
 let god = false
 let panel: HTMLElement | null = null
 let tick = 0
@@ -119,10 +123,37 @@ function render() {
   btn(r2, 'Dünya +1 dk', () => call('worldAdvance', 60), 'Irkların saatleri, seferler, çağrılar, anlaşmalar ilerler')
   btn(r2, '+5 dk', () => call('worldAdvance', 300))
   btn(r2, 'Ekip +10', () => note(`Ekip: ${call('devSquad', 10)}`), 'Yerdeysen yanında belirir; gemideysen gemiye biner')
+  btn(r2, 'Ekip +50', () => note(`Ekip: ${call('devSquad', 50)}`))
   btn(r2, 'Üssüne +20 asker', () => note(`Üs nüfusu: ${Math.round(call<number>('devMyPop', 20) ?? 0)}`))
   g.append(r2)
   if (me) g.append(el('p', 'fine', `Sen: ${me.id} · güç ${me.power} · verebileceğin asker ${me.free} · ekip ${me.squad} · ${me.uni} (${me.layer === 'foot' ? 'yaya' : 'gemi'})`))
   body.append(g)
+
+  // Gemi
+  const sh = el('section')
+  sh.append(el('h4', '', 'Gemi (bedava, her yerde)'))
+  const sr = el('div', 'dev-row')
+  btn(sr, 'Geliştirme ekranı', () => {
+    panel?.classList.add('hidden')
+    note(call('devOpenUpgrade') ? 'Geliştirme ekranı açık' : 'Önce oyunu başlat')
+  }, 'Gemiye yürümen gerekmez; parçalar bedava')
+  btn(sr, 'Hepsi en üst (1. seçenekler)', () => note(`Yuvalar: ${JSON.stringify(call('devMaxShip', 0))}`))
+  btn(sr, 'Hepsi en üst (2. seçenekler)', () => note(`Yuvalar: ${JSON.stringify(call('devMaxShip', 1))}`))
+  btn(sr, 'Geliştirmeleri sıfırla', () => note(`Yuvalar: ${JSON.stringify(call('devResetShip'))}`))
+  btn(sr, 'Bütün silahlar', () => note(`Silah: ${call('devAllWeapons')}`))
+  sh.append(sr)
+  body.append(sh)
+
+  // Herkesle
+  const all = el('section')
+  all.append(el('h4', '', 'Herkesle'))
+  const ar = el('div', 'dev-row')
+  btn(ar, 'Herkesle barış', () => call('devAllStance', 'barış'))
+  btn(ar, 'Herkesle ticaret', () => call('devAllStance', 'ticaret'))
+  btn(ar, 'Herkesle müttefik', () => call('devAllStance', 'müttefik'))
+  btn(ar, 'Herkesle savaş', () => call('devAllStance', 'savaş'))
+  all.append(ar)
+  body.append(all)
 
   // Işınlan
   const t = el('section')
@@ -199,7 +230,7 @@ function open() {
     x.type = 'button'
     x.addEventListener('click', () => panel?.classList.add('hidden'))
     head.append(x)
-    panel.append(head, el('p', 'dev-note fine', 'Geçici test ortamı · normal oyunu etkilemez.'), el('div', 'dev-body'))
+    panel.append(head, el('p', 'dev-note fine', 'Geliştirici portalı · ayrı kayıt, gerçek oyunu etkilemez.'), el('div', 'dev-body'))
     panel.addEventListener('keydown', (e) => e.stopPropagation())
     document.body.append(panel)
   }
@@ -226,7 +257,19 @@ function enable() {
       else open()
     }
   })
+  call('devFreeShop', true)
+  const tag = el('div', 'dev-tag', 'GELİŞTİRİCİ PORTALI · ayrı kayıt')
+  document.body.append(tag)
   window.setInterval(() => {
+    call('devFreeShop', true)
+    // Oyun başlayınca (her yeni ırk seçiminde) bir kez: bütün ırklar tanınır, bütün silahlar açılır.
+    const g = api() as unknown as { mode?: string; snap?: () => { origin?: string } } | undefined
+    const me = call<{ id: string }>('devMe')
+    if (g?.mode === 'map' && me && autoFor !== me.id) {
+      autoFor = me.id
+      call('devRevealAll')
+      call('devAllWeapons')
+    }
     if (infinite) call('setRes', 999999, 99999, 99999)
     if (god) call('god', true)
     if (panel && !panel.classList.contains('hidden') && ++tick % 4 === 0) render()
@@ -236,16 +279,23 @@ function enable() {
 /** Konsol hileleri: hile.ac(), hile.kaynak(), hile.olumsuz(), hile.ekip(n), hile.dunya(dk), hile.git(sistem, gezegen) … */
 const hile = {
   ac: () => {
+    // Gerçek oyunun kaydı bozulmasın: portal kendi adresinde (ayrı kayıtla) açılır.
+    if (!DEV_MODE) {
+      location.search = '?gelistirici'
+      return 'Geliştirici portalına geçiliyor…'
+    }
     enable()
     open()
-    return 'Geliştirici modu açık: sol alttaki DEV düğmesi ya da ` tuşu.'
+    return 'Geliştirici portalı açık: sol alttaki DEV düğmesi ya da ` tuşu.'
   },
   kaynak: () => {
+    if (!DEV_MODE) return hile.ac()
     enable()
     infinite = true
     return 'Sınırsız kaynak açık'
   },
   olumsuz: () => {
+    if (!DEV_MODE) return hile.ac()
     enable()
     god = true
     call('god', true)
@@ -267,6 +317,5 @@ const hile = {
 
 export function initDevMode() {
   ;(window as unknown as { hile: typeof hile }).hile = hile
-  const q = new URLSearchParams(location.search)
-  if (q.has('gelistirici') || q.has('dev')) window.setTimeout(() => enable(), 500)
+  if (DEV_MODE) window.setTimeout(() => enable(), 500)
 }

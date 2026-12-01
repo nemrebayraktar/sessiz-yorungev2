@@ -178,7 +178,7 @@ const TIPS = [
 ]
 
 type Mode = 'intro' | 'title' | 'select' | 'map' | 'combat' | 'upgrade' | 'pause' | 'gameover'
-type UpId = 'hull' | 'shield' | 'weapon' | 'engine' | 'stealth'
+type UpId = 'hull' | 'shield' | 'weapon' | 'engine' | 'stealth' | 'rocket'
 type FleetState = 'patrol' | 'hunt' | 'search' | 'leave'
 /** Seni yere kadar izleyen filo (bölünmeden önceki hâli). */
 type Pursuit = { faction: OriginId; n: number; crew: number; threat: number }
@@ -355,7 +355,16 @@ type Enemy = {
   escaped?: boolean
   /** Seni kendi taretlerine çekti (orada savaşır). */
   lured?: boolean
+  /** Yanıcı roket: kalan yanma süresi ve saniyedeki hasar. */
+  burnT?: number
+  burnDps?: number
+  burnTick?: number
 }
+
+/** Oyuncu roketinin taban menzili (geliştirmeyle en çok ~200). */
+const ROCKET_RANGE = 130
+/** Yanıcı başlığın yanma süresi (sn). */
+const BURN_TIME = 2
 
 type ShotKind = 'bolt' | 'homing' | 'goo' | 'laser' | 'pellet' | 'rocket' | 'plasma' | 'chain' | 'flak'
 
@@ -372,6 +381,9 @@ type Shot = {
   mesh: Mesh
   /** Hız tavanı (güdümlü füze/roket): atanın ya da hedefin hızına göre ayarlanır. */
   cap?: number
+  /** Oyuncu roketi: gidebileceği en uzun yol ve şimdiye kadar gittiği yol. */
+  range?: number
+  dist?: number
 }
 
 type Boom = {
@@ -989,9 +1001,13 @@ class Game {
   shieldMax = 52
   regen = 7
   weaponMul = 1
+  /** Roket: menzil (birim, geminin hızından bağımsız), patlama alanı çarpanı, yanıcı başlık gücü. */
+  rocketRange = ROCKET_RANGE
+  rocketBlast = 1
+  rocketBurn = 0
   engineMul = 1
   stealthMul = 1
-  up: Record<UpId, number> = { hull: 1, shield: 1, weapon: 1, engine: 1, stealth: 1 }
+  up: Record<UpId, number> = { hull: 1, shield: 1, weapon: 1, engine: 1, stealth: 1, rocket: 1 }
   /** Takılı parça kimlikleri (kademe sırasıyla). */
   parts: string[] = []
   skillCd = 0
@@ -1245,6 +1261,7 @@ class Game {
     if (!playing || this.layer !== 'ship' || this.encounter || this.photo || this.holdPose || this.briefing || this.fall) this.audio.setThrust(0)
     this.updateBooms(dt)
     if (this.fires.length) this.updateFires(dt)
+    if (playing) this.updateBaseBurns(dt)
     this.fx.update(dt)
     // Atış izleri ve vuruş parlaması her katmanda söner (eskiden yalnız yerdeyken; gemiden vurulan yerli bembeyaz kalıyordu).
     this.tracers.update(dt)
@@ -1593,7 +1610,7 @@ class Game {
 
   private updateUpgrade() {
     if (this.dom.controls.classList.contains('hidden')) {
-      const keys: UpId[] = ['hull', 'shield', 'weapon', 'engine', 'stealth']
+      const keys: UpId[] = ['hull', 'shield', 'weapon', 'engine', 'stealth', 'rocket']
       keys.forEach((id, i) => {
         if (this.input.pressed(`Digit${i + 1}`)) {
           this.upSlot = id
@@ -4845,27 +4862,39 @@ class Game {
     return false
   }
 
-  /** Filonun görünüşü: ırkının gerçek gemileri, sayısı kadar (en çok 4 gövde; fazlası gösterilmez).
-   *  Irkı yoksa (Gariban hurdası) eski simge kalır. Irk ya da sayı değişince yeniden kurulur. */
+  /** Çatışma başlayınca bu filodan kaç gemi çıkar (haritada da tam bu kadar gemi görünür). */
+  private combatSize(fleet: Fleet) {
+    return fleet.small ? Math.max(1, Math.min(8, fleet.count)) : Math.min(8, fleet.count + 3)
+  }
+
+  /** Filonun görünüşü: ırkının gerçek gemileri, çatışmada çıkacak sayı kadar (kama düzeni).
+   *  Irkı yoksa (Gariban hurdası) eski simge kalır. Irk ya da sayı değişince yeniden kurulur.
+   *  Çatışma başlayınca düşman gemileri tam bu gemilerin yerinden ve yönünden doğar (ışınlanmaz). */
   private fleetLook(fleet: Fleet) {
     const fac = fleet.faction
     if (!fac || fleet.gariban) return
-    const n = clamp(fleet.count, 1, 4)
+    const n = this.combatSize(fleet)
     const key = `${fac}:${n}`
     if (fleet.root.userData.look === key) return
     for (const ch of [...fleet.root.children]) {
       fleet.root.remove(ch)
       this.disposeMats(ch as THREEGroup)
+      ;(ch as THREEGroup).traverse((o) => (o as Mesh).geometry?.dispose())
     }
+    // Kama düzeni (+z geri): önde lider, iki yana ve arkaya açılır.
     const slots = [
       [0, 0, 0],
-      [-4.2, 0.5, 3.4],
-      [4.2, -0.4, 3.4],
-      [0, 1.2, 6.6],
+      [-6.5, 0.6, 5.5],
+      [6.5, -0.5, 5.5],
+      [0, 1.4, 10],
+      [-13, 1, 11],
+      [13, -1, 11],
+      [-6.5, -1.2, 15.5],
+      [6.5, 1.2, 15.5],
     ]
     for (let k = 0; k < n; k++) {
       const v = this.raceShipVisual(fac).root
-      v.scale.setScalar(fleet.small ? 0.8 : 1)
+      v.scale.setScalar(fleet.small ? 0.9 : 1.3)
       v.position.set(slots[k][0], slots[k][1], slots[k][2])
       fleet.root.add(v)
     }
@@ -5001,6 +5030,8 @@ class Game {
 
   private updateEnemy(e: Enemy, dt: number) {
     if (!e.alive) return
+    this.burnEnemy(e, dt)
+    if (!e.alive) return
     if (e.stun > 0) {
       e.stun -= dt
       e.vel.multiplyScalar(0.9)
@@ -5053,8 +5084,10 @@ class Game {
     if (dist < keep) e.pos.addScaledVector(vB, -(keep - dist) * 0.45)
     this.keepOutOfPlanets(e.pos, e.giant ? 14 : 6)
     // Atışa hazırlanırken (sıra gelince) burnunu sana çevirir: çevrende dönen gemi de ateş eder.
-    if (e.cool < 0.55 && dist < 165 && !e.drone) quatFromForward(e.quat, vO4.copy(vD).lerp(vB, 0.85).normalize())
-    else quatFromForward(e.quat, vD)
+    // Dönüş yumuşak: düzenden çıkan gemi burnunu birden çevirmez, kavis çizerek döner.
+    if (e.cool < 0.55 && dist < 165 && !e.drone) quatFromForward(qA, vO4.copy(vD).lerp(vB, 0.85).normalize())
+    else quatFromForward(qA, vD)
+    e.quat.slerp(qA, 1 - Math.exp(-(e.role === 'avci' ? 7 : 4.5) * dt))
     e.root.position.copy(e.pos)
     if (e.flashT > 0) {
       e.flashT -= dt
@@ -5260,6 +5293,7 @@ class Game {
       shot.prev.copy(shot.pos)
       shot.pos.addScaledVector(shot.vel, dt)
       shot.age += dt
+      if (shot.range !== undefined) shot.dist = (shot.dist ?? 0) + shot.vel.length() * dt
       // Roket ve güdümlü füzeler arkasında duman izi bırakır.
       if ((shot.kind === 'rocket' || shot.kind === 'homing' || shot.kind === 'flak') && Math.floor(shot.age / 0.035) !== Math.floor((shot.age - dt) / 0.035)) {
         // Füze: koyu duman izi + alev çekirdeği; flak: kısa sıcak iz.
@@ -5286,8 +5320,22 @@ class Game {
             }
           }
         }
-        if (shot.friendly && target) vB.subVectors(target.pos, shot.pos)
-        else if (!shot.friendly) vB.subVectors(this.pos, shot.pos)
+        if (shot.friendly && target) {
+          // Güdümlü roket: hedefin gideceği yere döner (dönüş hızı sınırlı: çok çevik hedef yine sıyırabilir).
+          const sp = Math.max(60, shot.vel.length())
+          const d = target.pos.distanceTo(shot.pos)
+          vB.copy(target.pos).addScaledVector(target.vel, Math.min(1.2, d / sp)).sub(shot.pos)
+          if (vB.lengthSq() > 0.01) {
+            vB.normalize()
+            const turn = (this.lockOn ? 4.2 : 2.4) * dt
+            vC.copy(shot.vel).normalize()
+            const ang = vC.angleTo(vB)
+            if (ang > 1e-4) vC.lerp(vB, Math.min(1, turn / ang)).normalize()
+            const cap = shot.cap ?? 170
+            shot.vel.copy(vC).multiplyScalar(Math.min(cap, sp + 80 * dt))
+          }
+          vB.set(0, 0, 0)
+        } else if (!shot.friendly) vB.subVectors(this.pos, shot.pos)
         else vB.set(0, 0, 0)
         if (vB.lengthSq() > 1) {
           vB.normalize()
@@ -5303,11 +5351,20 @@ class Game {
       // Menziller: oyuncunun silahları ~130–260 birim; taretlerin flak mermisi ~350 (taret seni önce vurur).
       const life =
         shot.kind === 'goo' ? 3.5 : shot.kind === 'flak' ? 1.55 : shot.kind === 'homing' ? 2.6 : shot.kind === 'rocket' ? 1.6 : shot.kind === 'pellet' ? 0.55 : shot.kind === 'laser' || shot.kind === 'chain' ? 0.62 : shot.kind === 'plasma' ? 1.1 : 1.45
-      if (shot.age > life) {
-        // Füze menzilinin sonunda havada patlar (sessizce kaybolmaz).
+      if (shot.range !== undefined ? (shot.dist ?? 0) > shot.range || shot.age > 4 : shot.age > life) {
+        // Füze menzilinin sonunda havada patlar (sessizce kaybolmaz); geniş başlık çevresini de vurur.
         if (shot.kind === 'rocket' && shot.friendly) {
-          this.fx.shipBlast(shot.pos, 0.7, 0xff8a3a)
+          this.fx.shipBlast(shot.pos, 0.7 * this.rocketBlast, 0xff8a3a)
           this.audio.boom()
+          if (this.rocketBlast > 1) {
+            const r = 12 * this.rocketBlast
+            this.fx.wave(shot.pos, 0xffb070, r, 0.5)
+            for (const e of this.enemies) {
+              if (!e.alive) continue
+              const d = e.pos.distanceTo(shot.pos)
+              if (d < r) this.rocketHit(e, shot.dmg * 0.6 * (1 - (d / r) * 0.5))
+            }
+          }
         }
         this.killShot(shot)
         continue
@@ -5365,9 +5422,12 @@ class Game {
             this.fx.shipBlast(shot.pos, 1.1, 0xff8a3a)
             this.fx.wave(shot.pos, 0xffb070, 14, 0.5)
             this.trauma = Math.min(0.6, this.trauma + 0.12)
+            const r = 12 * this.rocketBlast
+            if (this.rocketBlast > 1) this.fx.wave(shot.pos, 0xffd090, r, 0.45)
+            if (hit.alive) this.igniteEnemy(hit, shot.dmg)
             for (const other of this.enemies) {
               if (!other.alive || other === hit) continue
-              if (other.pos.distanceTo(hit.pos) < 12) this.hurtEnemy(other, shot.dmg * 0.6)
+              if (other.pos.distanceTo(hit.pos) < r) this.rocketHit(other, shot.dmg * 0.6)
             }
           }
           if (shot.kind === 'plasma') {
@@ -5461,6 +5521,35 @@ class Game {
       this.hull = 0
       this.lose('combat')
     }
+  }
+
+  /** Roket sıçraması: hasar + (yanıcı başlıkta) tutuşma. */
+  private rocketHit(e: Enemy, dmg: number) {
+    this.hurtEnemy(e, dmg)
+    if (e.alive) this.igniteEnemy(e, dmg)
+  }
+
+  /** Yanıcı başlık: düşman gemi 2 sn hafifçe yanar (vuruş başına küçük bir pay). */
+  private igniteEnemy(e: Enemy, dmg: number) {
+    if (this.rocketBurn <= 0) return
+    e.burnDps = Math.max(e.burnT && e.burnT > 0 ? (e.burnDps ?? 0) : 0, dmg * 0.07 * this.rocketBurn)
+    e.burnT = BURN_TIME
+    e.burnTick = e.burnTick ?? 0
+  }
+
+  /** Yanan düşman: her yarım saniyede küçük hasar ve alev. */
+  private burnEnemy(e: Enemy, dt: number) {
+    if (!e.burnT || e.burnT <= 0) return
+    e.burnT -= dt
+    e.burnTick = (e.burnTick ?? 0) - dt
+    if (Math.random() < dt * 14) this.fx.puff(e.pos, Math.random() < 0.5 ? 0xff8a2a : 0xffc040, 1, 0.9, 0.4, undefined, true)
+    if (e.burnTick > 0) return
+    e.burnTick = 0.5
+    const keep = this.trauma
+    this.hurtEnemy(e, (e.burnDps ?? 0) * 0.5)
+    // Yanma vuruşu ekranı sarsmaz (yalnız gerçek isabet sarsar).
+    if (e.alive) this.trauma = keep
+    if (e.burnT <= 0) e.burnDps = 0
   }
 
   private hurtEnemy(e: Enemy, dmg: number) {
@@ -5756,8 +5845,10 @@ class Game {
       if (this.layer === 'foot' && this.footPlanet) {
         prompt = this.footPrompt()
       } else if (this.fighting() && this.layer === 'ship') {
-        const rapid = this.weapon === 'laser' || this.weapon === 'spread' || this.weapon === 'chain'
-        prompt = this.lockOn ? `F — kilidi bırak · Tab — sıradaki hedef${rapid && this.save.settings.easy ? ' · seri silah kendi nişan alır' : ''}` : 'F — hedefe kilitlen · Tab — hedef seç · R — kaçınma taklası · B — tam itki'
+        const t = this.lockOn && this.pickedTarget?.alive ? this.pickedTarget : null
+        const td = t ? Math.round(t.pos.distanceTo(this.pos)) : 0
+        const reach = this.weapon === 'rocket' ? this.rocketRange : 200
+        prompt = t ? `Kilit: ${td} uzakta${td > reach ? ' — menzil dışı, yaklaş' : ' — menzilde, ateş et'} · F — bırak · Tab — sıradaki` : 'F — hedefe kilitlen · Tab — hedef seç · R — kaçınma taklası · B — tam itki'
       } else if (lethal) prompt = 'Olay ufkuna çok yakınsın'
       else if (throat?.to) prompt = `Eşik → ${UNIVERSES[throat.to].name}`
       else if (land) {
@@ -6131,6 +6222,11 @@ class Game {
     this.combatCount += fleet.count
     this.combatThreat = Math.max(this.combatThreat, fleet.threat)
     const at = fleet.pos.clone()
+    // Haritadaki gemilerin gerçek yerleri ve yönü: savaş gemileri tam oradan doğup savaş yerlerine dağılır.
+    fleet.root.position.copy(fleet.pos)
+    fleet.root.updateMatrixWorld(true)
+    const from = fleet.root.children.map((ch) => ({ pos: ch.getWorldPosition(new Vector3()), quat: fleet.root.quaternion.clone() }))
+    const fvel = fleet.vel.clone()
     if (fleet.scout) this.scoutFight = true
     this.garibanFight = Boolean(fleet.gariban)
     const small = Boolean(fleet.small)
@@ -6141,7 +6237,7 @@ class Game {
     this.ending = false
     const before = this.enemies.length
     if (!small) this.meetRace(fleet.faction, 'Filoları sana saldırdı.')
-    this.spawnEnemies(fleet.count, fleet.threat, at, small, fleet.faction)
+    this.spawnEnemies(fleet.count, fleet.threat, at, small, fleet.faction, from, fvel)
     if (!this.tipDodge && this.save.settings.guide) {
       this.tipDodge = true
       window.setTimeout(() => this.feed('ℹ', 'Mermi geliyorsa R: kaçınma taklası. Kaçmak için B: tam itki. Tab hedef değiştirir, F kilitlenir.', 'info'), 1500)
@@ -6604,7 +6700,7 @@ class Game {
       this.relOf(kin).rel = 40
     }
     this.layoutUniverse(homeSystem(this.originId))
-    this.up = { hull: 1, shield: 1, weapon: 1, engine: 1, stealth: 1 }
+    this.up = { hull: 1, shield: 1, weapon: 1, engine: 1, stealth: 1, rocket: 1 }
     this.parts = []
     this.upSlot = 'hull'
     this.skillCd = 0
@@ -6999,6 +7095,8 @@ class Game {
 
   /** Atölye (kendi üssün sv3+) parça fiyatlarını %15 düşürür. */
   partCost(tier: number): Cost {
+    // Geliştirici portalı: parçalar bedava.
+    if (this.devFree) return { energy: 0, ore: 0, crystal: 0 }
     const c = tierCost(tier)
     const shop = Object.values(this.colonies).some((x) => x && this.mine(x) && x.level >= 3)
     if (!shop) return c
@@ -7063,6 +7161,9 @@ class Game {
     this.weaponMul = o.weapon * (1 + (this.up.weapon - 1) * 0.1) * m.weapon
     this.engineMul = o.engine * (1 + (this.up.engine - 1) * 0.06) * m.engine
     this.stealthMul = (o.stealth / (1 + (this.up.stealth - 1) * 0.1)) * m.noise
+    this.rocketRange = ROCKET_RANGE + m.range
+    this.rocketBlast = 1 + m.blast
+    this.rocketBurn = m.burn
     this.hull = Math.min(this.hull, this.hullMax)
     this.shield = Math.min(this.shield, this.shieldMax)
   }
@@ -7625,7 +7726,7 @@ class Game {
   }
 
   combatFaction: OriginId | null = null
-  private spawnEnemies(count: number, threat: number, at?: Vector3, small = false, faction?: OriginId) {
+  private spawnEnemies(count: number, threat: number, at?: Vector3, small = false, faction?: OriginId, from: { pos: Vector3; quat: Quaternion }[] = [], fvel?: Vector3) {
     this.combatFaction = faction ?? null
     this.routed = false
     this.lureNoted = false
@@ -7707,7 +7808,7 @@ class Game {
       const e: Enemy = {
         root: visual.root,
         pos: spots[i % spots.length].clone().add(vH.set(0, 0, 46)).add(center),
-        vel: new Vector3(),
+        vel: fvel ? fvel.clone() : new Vector3(),
         quat: new Quaternion(),
         hullMax: hull,
         hull,
@@ -7736,7 +7837,17 @@ class Game {
           }, 70)
         },
       }
-      quatFromForward(e.quat, vA.set(0, 0, 1))
+      if (from.length) {
+        // Haritadaki filo gemisinin yerinden ve yönünden başla; fazlası düzenin arkasından gelir.
+        const src = from[i] ?? from[from.length - 1]
+        e.quat.copy(src.quat)
+        e.pos.copy(src.pos)
+        if (!from[i]) {
+          const j = i - from.length + 1
+          vH.set((j % 2 ? -1 : 1) * 7 * Math.ceil(j / 2), (j % 3) - 1, 9 * Math.ceil(j / 2)).applyQuaternion(src.quat)
+          e.pos.add(vH)
+        }
+      } else quatFromForward(e.quat, vA.set(0, 0, 1))
       e.root.position.copy(e.pos)
       e.root.quaternion.copy(e.quat)
       this.combatRoot.add(e.root)
@@ -7807,6 +7918,9 @@ class Game {
       sp = Math.max(sp, ps * 0.9 + 30)
       shot.cap = Math.max(96, ps * 1.18 + 24)
     } else if (friendly && kind === 'rocket') shot.cap = Math.max(170, sp + 20)
+    // Roket menzili gidilen yolla ölçülür: geminin hızı yalnız yarısı kadar menzil ekler (hızlıyken çok uzağı vuramazsın).
+    shot.range = friendly && kind === 'rocket' ? this.rocketRange + 0.5 * (sp - speed) : undefined
+    shot.dist = 0
     shot.vel.set(dx, dy, dz).multiplyScalar(sp)
     shot.pos.set(ox + dx * 1.6, oy + dy * 1.6, oz + dz * 1.6)
     shot.prev.copy(shot.pos)
@@ -11262,8 +11376,11 @@ class Game {
     this.pickedTarget = best
     this.lockOn = true
     this.audio.sweep(500, 1300, 0.12, 'square', 0.04)
-    const rapid = this.weapon === 'laser' || this.weapon === 'spread' || this.weapon === 'chain'
-    this.toast(rapid && this.save.settings.easy ? 'Kilitlendi: seri silahın hedefe kendiliğinden nişan alır. (F: bırak, Tab: sıradaki)' : 'Kilitlendi: hedef işaretli, güdümlü roket ona gider. Atışlar nişangâhın baktığı yere gider. (F: bırak)')
+    this.toast(
+      this.weapon === 'rocket'
+        ? `Kilitlendi: roketlerin bu gemiyi kovalar (menzil ${Math.round(this.rocketRange)}). Burnunu kabaca ona çevirmen yeter. (F: bırak, Tab: sıradaki)`
+        : 'Kilitlendi: burnunu kabaca hedefe çevir, atışların onun gideceği yere gider. (F: bırak, Tab: sıradaki)',
+    )
   }
 
   private shotAssist(fwd: Vector3): Vector3 | null {
@@ -11272,17 +11389,21 @@ class Game {
     if (this.lockOn && !this.pickedTarget?.alive) this.lockOn = false
     // Nişan yardımı yalnız kolay modda geniş; normalde atış nişangâhın baktığı yere gider (yalnız ~2° düzeltme).
     const easy = this.save.settings.easy
-    if (this.lockOn && rapid && this.pickedTarget && easy) {
+    if (this.lockOn && this.pickedTarget) {
       const t = this.pickedTarget
       vH.subVectors(t.pos, this.pos)
       const d = vH.length()
-      // Kilit (kolay mod): önüne ~70° içindeyse kendiliğinden nişan; küçük bir saçılma kalır (kusursuz değil).
-      if (d < 300 && vH.normalize().angleTo(fwd) < (easy ? 1.2 : 0.05)) {
-        const speed = this.weapon === 'spread' ? 230 : 340
-        vI.copy(t.pos).addScaledVector(t.vel, d / speed).sub(this.pos).normalize()
-        vI.x += (Math.random() - 0.5) * 0.03
-        vI.y += (Math.random() - 0.5) * 0.03
-        vI.z += (Math.random() - 0.5) * 0.03
+      // Kilit (F): hedef önündeki koninin içindeyse atış onun gideceği yere (öne alarak) yönelir.
+      // Normal modda koni seri silahta ~14°, ağır silahta ~9°; kolay modda ~70°. Küçük bir saçılma kalır.
+      const cone = easy ? 1.2 : rapid ? 0.25 : 0.16
+      if (d < 300 && vH.normalize().angleTo(fwd) < cone) {
+        const base = this.weapon === 'rocket' ? 150 : this.weapon === 'plasma' ? 200 : this.weapon === 'spread' ? 230 : 340
+        const speed = base + Math.max(0, this.vel.dot(fwd))
+        vI.copy(t.pos).addScaledVector(t.vel, d / speed).addScaledVector(this.vel, -d / speed).sub(this.pos).normalize()
+        const jit = rapid ? 0.028 : 0.01
+        vI.x += (Math.random() - 0.5) * jit
+        vI.y += (Math.random() - 0.5) * jit
+        vI.z += (Math.random() - 0.5) * jit
         return vI.normalize()
       }
     }
@@ -16022,7 +16143,13 @@ class Game {
       }
       // Çok uzakta kaldıysa ışınlanmaz: yanına gelir (seninle birlikte uçar).
       if (e.position.distanceToSquared(this.pos) > 400 * 400) e.position.copy(this.pos)
-      else e.position.lerp(vA, k)
+      else if (fight) {
+        // Savaşta düzenden çıkıp savaş yerine uçarak geçer (hız sınırlı, sıçramaz).
+        vB.subVectors(vA, e.position).multiplyScalar(k)
+        const cap = (this.vel.length() + 70) * dt
+        if (vB.length() > cap) vB.setLength(cap)
+        e.position.add(vB)
+      } else e.position.lerp(vA, k)
       // Yön: savaşta hedefe, barışta seninle aynı.
       if (ai.target?.alive && fight) {
         vB.subVectors(ai.target.pos, e.position)
@@ -16967,29 +17094,41 @@ class Game {
     this.fx.wave(at, shot.kind === 'plasma' ? 0x9affd0 : 0xffb070, 9, 0.5)
     this.audio.boom()
     this.trauma = Math.min(0.6, this.trauma + 0.08)
-    this.fires.push({ planet, ldir: this.toLocal(up, planet, new Vector3()), t: 0, life: 3.2 + Math.random(), plasma: shot.kind === 'plasma', tick: 0 })
-    // Sıçrama: 6 birim içindeki yerliler ve düşman askerleri.
+    const rocket = shot.kind === 'rocket' && shot.friendly
+    // Yanıcı başlık: alev 2 sn boyunca çevresindeki askerleri hafifçe yakar.
+    const burn = rocket && this.rocketBurn > 0 ? shot.dmg * 0.07 * this.rocketBurn : 0
+    this.fires.push({ planet, ldir: this.toLocal(up, planet, new Vector3()), t: 0, life: (burn ? 3.6 : 3.2) + Math.random(), plasma: shot.kind === 'plasma', tick: 0, burn, burnTick: 0.5 })
+    // Sıçrama: 6 birim (geniş başlıkla daha geniş) içindeki yerliler ve düşman askerleri.
     if (planet !== this.focusPlanet) return
+    const r = 6 * (rocket ? this.rocketBlast : 1)
+    if (r > 6) this.fx.wave(at, 0xffd090, r * 1.4, 0.45)
     for (const local of this.locals) {
       if (!local.alive || local.friendly) continue
       const d = local.root.position.distanceTo(at)
-      if (d < 6) this.hitLocal(local, shot.dmg * 0.6 * (1 - d / 8), planet, up, 'player')
+      if (d < r) this.hitLocal(local, shot.dmg * 0.6 * (1 - (d / r) * 0.75), planet, up, 'player')
     }
     for (const u of this.units.slice()) {
       if (!u.alive || !this.hostileToPlayer(u.faction)) continue
       const d = u.root.position.distanceTo(at)
-      if (d < 6) {
-        this.hitUnit(u, shot.dmg * 0.6 * (1 - d / 8), up, planet, false, 'player')
+      if (d < r) {
+        this.hitUnit(u, shot.dmg * 0.6 * (1 - (d / r) * 0.75), up, planet, false, 'player')
         if (u.alive && this.layer === 'ship') this.unitLdir.set(u, this.toLocal(u.dir, planet, new Vector3()))
       }
     }
   }
 
   /** Yerde yanan alevler: gezegene sabit; titreyen alev, kıvılcım ve koyu duman. */
-  fires: { planet: Planet; ldir: Vector3; t: number; life: number; plasma: boolean; tick: number }[] = []
+  fires: { planet: Planet; ldir: Vector3; t: number; life: number; plasma: boolean; tick: number; burn?: number; burnTick?: number }[] = []
   private updateFires(dt: number) {
     for (const f of this.fires) {
       f.t += dt
+      if (f.burn && f.t <= BURN_TIME + 0.05 && (this.mode === 'map' || this.mode === 'combat')) {
+        f.burnTick = (f.burnTick ?? 0.5) - dt
+        if (f.burnTick <= 0) {
+          f.burnTick = 0.5
+          this.fireBurn(f.planet, this.worldDir(f.ldir, f.planet, new Vector3()), f.burn * 0.5)
+        }
+      }
       f.tick -= dt
       if (f.tick > 0) continue
       f.tick = 0.09
@@ -17001,6 +17140,72 @@ class Game {
       if (Math.random() < 0.35) this.fx.puff(vO5.copy(at).addScaledVector(up, 1.2), 0x2a2622, 1, 1.4, 1.6, up)
     }
     this.fires = this.fires.filter((f) => f.t < f.life)
+  }
+
+  /** Yanıcı alev: 5 birim içindeki düşman askerleri ve yerliler hafifçe yanar (sen ve dostların yanmaz). */
+  private fireBurn(planet: Planet, up: Vector3, dmg: number) {
+    if (planet !== this.focusPlanet && planet !== this.footPlanet) return
+    const at = planet.pos.clone().addScaledVector(up, planet.def.radius + 0.3)
+    for (const local of this.locals) {
+      if (!local.alive || local.friendly) continue
+      if (local.root.position.distanceTo(at) < 5) this.hitLocal(local, dmg, planet, up, 'player', true)
+    }
+    for (const u of this.units.slice()) {
+      if (!u.alive || !this.hostileToPlayer(u.faction)) continue
+      if (u.root.position.distanceTo(at) < 5) this.hitUnit(u, dmg, up, planet, false, 'player')
+    }
+  }
+
+  /** Yanan üs parçaları (yanıcı roket): taret ya da çekirdek 2 sn hafifçe yanar. */
+  baseBurns: { spot: { c: Colony; planet: Planet; pos: Vector3; up: Vector3; t?: Turret }; t: number; dps: number; tick: number }[] = []
+  private updateBaseBurns(dt: number) {
+    if (!this.baseBurns.length) return
+    for (const b of this.baseBurns) {
+      b.t -= dt
+      b.tick -= dt
+      if (Math.random() < dt * 10) this.fx.puff(b.spot.pos, Math.random() < 0.5 ? 0xff8a2a : 0xffc040, 1, 1.1, 0.5, b.spot.up, true)
+      if (b.tick > 0) continue
+      b.tick = 0.5
+      const c = b.spot.c
+      if (!this.colonies[c.planetId]) {
+        b.t = 0
+        continue
+      }
+      const dmg = b.dps * 0.5
+      const tur = b.spot.t
+      if (tur) {
+        if (!tur.alive) {
+          b.t = 0
+          continue
+        }
+        tur.hull -= dmg
+        this.floatDamage(b.spot.pos, Math.max(1, Math.round(dmg)))
+        if (tur.hull <= 0) {
+          this.destroyTurret(c, tur, b.spot.planet)
+          this.fx.explosion(b.spot.pos, 0xff8a3a, 1.5, b.spot.up)
+          b.t = 0
+        }
+      } else {
+        // Yanma da yörünge tabanının (%30) altına indiremez.
+        const real = dmg * coreArmor(c.level) * 0.5
+        if (c.hull - real <= c.hullMax * 0.3) {
+          b.t = 0
+          continue
+        }
+        this.damageOutpost(c, b.spot.planet, dmg * 0.5, b.spot.pos, b.spot.up)
+      }
+    }
+    this.baseBurns = this.baseBurns.filter((b) => b.t > 0)
+  }
+
+  private igniteBase(spot: { c: Colony; planet: Planet; pos: Vector3; up: Vector3; t?: Turret }, shot: Shot) {
+    if (shot.kind !== 'rocket' || this.rocketBurn <= 0) return
+    const dps = shot.dmg * 0.07 * this.rocketBurn
+    const old = this.baseBurns.find((b) => b.spot.c === spot.c && b.spot.t === spot.t)
+    if (old) {
+      old.t = BURN_TIME
+      old.dps = Math.max(old.dps, dps)
+    } else this.baseBurns.push({ spot, t: BURN_TIME, dps, tick: 0.5 })
   }
 
   /** Uzaydan bot karakoluna isabet: çekirdeğin canı seviyeyle artar, zırhı hasarı azaltır. */
@@ -17016,6 +17221,7 @@ class Game {
         this.breakPeace(spot.c.owner)
         spot.t.hull -= shot.dmg
         this.floatDamage(spot.pos, Math.max(1, Math.round(shot.dmg)))
+        if (spot.t.hull > 0) this.igniteBase(spot, shot)
         this.hitMark = 0.18
         this.sparks.burst(spot.pos, 0xffb15a, 8, 7, 0.9, spot.up)
         if (spot.t.hull <= 0) {
@@ -17047,6 +17253,7 @@ class Game {
           return true
         }
         this.damageOutpost(spot.c, spot.planet, shot.dmg * 0.5, spot.pos, spot.up)
+        if (this.colonies[spot.c.planetId]) this.igniteBase({ c: spot.c, planet: spot.planet, pos: spot.pos, up: spot.up }, shot)
         return true
       }
     }
@@ -17304,8 +17511,16 @@ class Game {
     return true
   }
 
+  /** Geliştirici portalı (`?gelistirici`): parçalar bedava, geliştirme ekranı her yerde açılır. */
+  devFree = false
   private openUpgrades() {
     if (this.mode !== 'map' && this.mode !== 'pause') return
+    if (this.devFree) {
+      this.mode = 'upgrade'
+      this.input.exitLock()
+      this.renderUpgrades()
+      return
+    }
     if (!this.nearParkedShip()) {
       if (this.mode === 'pause') this.resume()
       this.toast(this.layer === 'foot' ? 'Gemine yürü; yanındayken U ile parça tak.' : 'Gemiye parça takmak için bir gezegene in, gemine yürü ve U\'ya bas.')
@@ -20018,6 +20233,65 @@ class Game {
         }
         return true
       },
+      /** Portal: bedava parça, her yerde geliştirme ekranı. */
+      devFreeShop: (on: boolean) => {
+        game.devFree = on
+        return on
+      },
+      devOpenUpgrade: () => {
+        game.devFree = true
+        if (game.mode === 'pause') game.resume()
+        if (game.mode !== 'map') return false
+        game.openUpgrades()
+        return (game.mode as string) === 'upgrade'
+      },
+      /** Bütün yuvaları 5. kademeye çıkar (pick 0: her kademede ilk seçenek, 1: ikinci). */
+      devMaxShip: (pick: number) => {
+        const was = game.devFree
+        game.devFree = true
+        for (const sl of SLOTS) {
+          while (game.up[sl.id] < 5) {
+            const opts = nextOptions(game.originId, sl.id, game.up[sl.id])
+            const part = opts[Math.min(pick, opts.length - 1)]
+            if (!part || !game.buy(sl.id, part.id)) break
+          }
+        }
+        game.devFree = was
+        game.hull = game.hullMax
+        game.shield = game.shieldMax
+        return { ...game.up }
+      },
+      devResetShip: () => {
+        for (const sl of SLOTS) game.up[sl.id] = 1
+        game.parts = []
+        game.applyUpgradeStats()
+        game.hull = game.hullMax
+        game.shield = game.shieldMax
+        game.refreshShipLook()
+        if (game.mode === 'upgrade') game.renderUpgrades()
+        return { ...game.up }
+      },
+      devAllWeapons: () => {
+        game.owned = WEAPONS.map((w) => w.id)
+        game.refreshHud()
+        return game.owned.length
+      },
+      /** Herkesle aynı duruma geç: barış, ticaret, müttefik ya da savaş. */
+      devAllStance: (kind: string) => {
+        for (const o of ORIGINS) {
+          if (o.id === game.originId || game.extinct.has(o.id)) continue
+          if (kind === 'savaş') api.devWar(o.id)
+          else if (kind === 'müttefik') api.devAlly(o.id)
+          else if (kind === 'ticaret') api.devTrade(o.id)
+          else {
+            const r = game.relOf(o.id)
+            r.ally = false
+            r.trade = false
+            api.devRel(o.id, 15)
+          }
+        }
+        return kind
+      },
       devRel: (f: string, v: number) => {
         const r = game.relOf(f as OriginId)
         r.known = true
@@ -20163,6 +20437,130 @@ class Game {
         const shot = out ? out.clone() : fwd
         return { assisted: Boolean(out), offDeg: Math.round((shot.angleTo(fwd) * 180) / Math.PI * 10) / 10 }
       },
+      /** Kilitliyken (F) bakış `deg` derece saparsa atış hedefin önüne gider mi. */
+      lockAimProbe: (deg: number, weapon: string) => {
+        const e = game.enemies.find((x) => x.alive)
+        if (!e) return null
+        const was = game.save.settings.easy
+        const w = game.weapon
+        game.save.settings.easy = false
+        game.weapon = weapon as WeaponId
+        game.pickedTarget = e
+        game.lockOn = true
+        // Öne alma ölçümü bozmasın: hedef ve sen durağan.
+        const ev = e.vel.clone()
+        const mv = game.vel.clone()
+        e.vel.set(0, 0, 0)
+        game.vel.set(0, 0, 0)
+        const to = new Vector3().subVectors(e.pos, game.pos).normalize()
+        const side = new Vector3().crossVectors(to, new Vector3(0, 1, 0)).normalize()
+        const fwd = to.clone().applyAxisAngle(side, (deg * Math.PI) / 180)
+        const out = game.shotAssist(fwd.clone())
+        e.vel.copy(ev)
+        game.vel.copy(mv)
+        game.save.settings.easy = was
+        game.weapon = w
+        const shot = out ? out.clone() : fwd
+        return { assisted: Boolean(out), toTarget: Math.round((shot.angleTo(to) * 180) / Math.PI * 10) / 10 }
+      },
+      /** Güdümlü roket: hedef `d` uzakta, yana `side` hızla kayıyor; roket bakışın `deg` derece yanına atılır. Vurdu mu. */
+      lockRocketProbe: (d: number, side: number, deg: number, lock: boolean) => {
+        const alive = game.enemies.filter((x) => x.alive)
+        const e = alive[0]
+        if (!e) return null
+        for (const o of alive.slice(1)) o.pos.copy(game.pos).add(new Vector3(0, 500, 0))
+        const easy = game.save.settings.easy
+        game.save.settings.easy = false
+        e.shield = 0
+        e.hull = e.hullMax = 999
+        const fwd = new Vector3()
+        shipForward(game.quat, fwd)
+        const right = new Vector3().crossVectors(fwd, new Vector3(0, 1, 0)).normalize()
+        e.pos.copy(game.pos).addScaledVector(fwd, d)
+        e.vel.copy(right).multiplyScalar(side)
+        game.pickedTarget = e
+        game.lockOn = lock
+        const keepVel = game.vel.clone()
+        game.vel.set(0, 0, 0)
+        for (const x of game.shots) if (x.friendly) game.killShot(x)
+        const dir = fwd.clone().applyAxisAngle(new Vector3(0, 1, 0), (deg * Math.PI) / 180)
+        game.spawnShot(true, game.pos.clone(), dir, 10, 'rocket', 1, null)
+        const h0 = e.hull
+        for (let i = 0; i < 240; i++) {
+          e.pos.addScaledVector(e.vel, 1 / 60)
+          game.updateShots(1 / 60)
+          if (!game.shots.some((x) => x.alive && x.friendly)) break
+        }
+        game.vel.copy(keepVel)
+        game.save.settings.easy = easy
+        return { hit: e.hull < h0 }
+      },
+      /** Haritadaki filonun gemi yerleri; çatışmayı başlatır; ilk karedeki düşman yerleri. */
+      engagePeek: (id: number) => {
+        const f = game.fleets.find((x) => x.id === id)
+        if (!f) return null
+        game.fleetLook(f)
+        f.root.updateMatrixWorld(true)
+        const ships = f.root.children.map((c) => c.getWorldPosition(new Vector3()))
+        const before = game.enemies.length
+        game.beginCombat(f)
+        const foes = game.enemies.slice(before).map((e) => e.pos.clone())
+        const gap = foes.slice(0, ships.length).map((p, i) => p.distanceTo(ships[i]))
+        return { ships: ships.length, foes: foes.length, maxGap: Math.round(Math.max(0, ...gap) * 10) / 10, minToMe: Math.round(Math.min(...foes.map((p) => p.distanceTo(game.pos)))) }
+      },
+      /** Görsel sınama: ilk düşmanı önüne `d` uzağa koy, sana çaprazdan baksın, dursun. */
+      placeFoeAhead: (d: number) => {
+        const e = game.enemies.find((x) => x.alive)
+        if (!e) return false
+        const fwd = new Vector3()
+        shipForward(game.quat, fwd)
+        const right = new Vector3().crossVectors(fwd, new Vector3(0, 1, 0)).normalize()
+        e.pos.copy(game.pos).addScaledVector(fwd, d).addScaledVector(right, d * 0.4).add(new Vector3(0, d * 0.12, 0))
+        e.vel.set(0, 0, 0)
+        e.stun = 30
+        quatFromForward(e.quat, right.clone().multiplyScalar(-1).addScaledVector(fwd, -0.8).normalize())
+        e.root.position.copy(e.pos)
+        e.root.quaternion.copy(e.quat)
+        for (const o of game.enemies) if (o !== e) o.stun = 30
+        return true
+      },
+      /** Her ırkın gemisindeki pilot: ayrıntılı modelin parça sayısı, kubbe/kanopi ve kafanın gövdenin üstünde kalması. */
+      pilotAudit: () => {
+        const count = (root: THREEGroup) => {
+          const lod = root.getObjectByName('pilot-lod') as unknown as { levels: { object: THREEGroup }[] } | undefined
+          if (!lod) return { meshes: 0, levels: 0 }
+          let n = 0
+          lod.levels[0].object.traverse((o) => { if ((o as Mesh).isMesh) n++ })
+          return { meshes: n, levels: lod.levels.length }
+        }
+        const out: Record<string, { meshes: number; levels: number }> = {}
+        for (const o of ORIGINS) {
+          const v = game.raceShipVisual(o.id)
+          out[o.id] = count(v.root)
+          v.root.traverse((x) => (x as Mesh).geometry?.dispose())
+        }
+        return out
+      },
+      escortPilots: () =>
+        game.escorts.map((e) => {
+          const lod = e.getObjectByName('pilot-lod') as unknown as { levels: { object: THREEGroup }[] } | undefined
+          let n = 0
+          lod?.levels[0].object.traverse((o) => { if ((o as Mesh).isMesh) n++ })
+          return n
+        }),
+      rebuildEscorts: () => {
+        game.buildEscorts()
+        return game.escorts.length
+      },
+      /** İlk düşman gemisinin pilotu: ayrıntılı modeldeki parça sayısı. */
+      pilotDetail: () => {
+        const e = game.enemies.find((x) => x.alive)
+        const lod = e?.root.getObjectByName('pilot-lod') as unknown as { levels: { object: THREEGroup }[] } | undefined
+        if (!lod) return null
+        let n = 0
+        lod.levels[0].object.traverse((o) => { if ((o as Mesh).isMesh) n++ })
+        return { meshes: n, levels: lod.levels.length }
+      },
       /** Füze sınaması: oyuncu `speed` hızla uçarken düşman güdümlü füzesinin ilk hızı ve tavanı. */
       missileProbe: (speed: number, kind = 'homing') => {
         const keep = game.vel.clone()
@@ -20175,6 +20573,60 @@ class Game {
         game.vel.copy(keep)
         return r
       },
+      rocketInfo: () => ({ range: game.rocketRange, blast: game.rocketBlast, burn: game.rocketBurn, up: game.up.rocket }),
+      /** Roketi gezegenden uzağa ateşle, sönene kadar uçur: dünyada ve gemiye göre gittiği yol. */
+      rocketFly: (speed: number) => {
+        const keep = game.vel.clone()
+        const lock = game.lockOn
+        game.lockOn = false
+        const easy = game.save.settings.easy
+        game.save.settings.easy = false
+        let near = game.planets[0]
+        for (const p of game.planets) if (p.pos.distanceTo(game.pos) < near.pos.distanceTo(game.pos)) near = p
+        const dir = game.pos.clone().sub(near.pos).normalize()
+        game.vel.copy(dir).multiplyScalar(speed)
+        for (const x of game.shots) if (x.friendly) game.killShot(x)
+        game.spawnShot(true, game.pos.clone(), dir, 1, 'rocket', 1, game.vel)
+        const shot = game.shots.find((x) => x.alive && x.friendly && x.kind === 'rocket')
+        let world = 0
+        let rel = 0
+        if (shot) {
+          const start = shot.pos.clone()
+          let t = 0
+          for (let i = 0; i < 600 && shot.alive; i++) {
+            game.updateShots(1 / 60)
+            t += 1 / 60
+            if (shot.alive) {
+              world = shot.pos.distanceTo(start)
+              rel = world - speed * t
+            }
+          }
+          game.killShot(shot)
+        }
+        game.vel.copy(keep)
+        game.lockOn = lock
+        game.save.settings.easy = easy
+        return { world: Math.round(world), rel: Math.round(rel) }
+      },
+      /** Savaşta: ilk canlı düşmana doğrudan roket, ikinci düşmanı `d` uzağına koy; canlar ve yanma döner. */
+      rocketSplash: (d: number, dmg: number) => {
+        const alive = game.enemies.filter((e) => e.alive)
+        if (alive.length < 2) return null
+        const [a, b] = alive
+        for (const e of alive) {
+          e.shield = 0
+          e.hull = e.hullMax = 400
+          e.vel.set(0, 0, 0)
+          e.stun = 5
+        }
+        b.pos.copy(a.pos).add(new Vector3(d, 0, 0))
+        for (const e of alive.slice(2)) e.pos.copy(a.pos).add(new Vector3(0, 300, 0))
+        const from = a.pos.clone().add(new Vector3(0, 0, 8))
+        game.spawnShot(true, from, new Vector3(0, 0, -1), dmg, 'rocket', 1, null)
+        for (let i = 0; i < 10; i++) game.updateShots(1 / 60)
+        return { a: Math.round(a.hull), b: Math.round(b.hull), burnA: a.burnT ?? 0, burnB: b.burnT ?? 0 }
+      },
+      enemyHulls: () => game.enemies.filter((e) => e.alive).slice(0, 2).map((e) => ({ hull: Math.round(e.hull), burn: Math.round((e.burnT ?? 0) * 10) / 10 })),
       /** Oyuncu roketi: geminin ileri hızı eklenir. */
       myRocketProbe: (speed: number) => {
         const keep = game.vel.clone()
@@ -20531,6 +20983,8 @@ class Game {
         for (let i = 0; i < n && game.mode === 'map'; i++) {
           game.clockT += dt
           game.updateMap(dt)
+          game.updateBaseBurns(dt)
+          if (game.fires.length) game.updateFires(dt)
         }
         return { alive: game.enemies.filter((e) => e.alive).length, fleets: game.fleets.length, layer: game.layer }
       },
@@ -22095,6 +22549,32 @@ class Game {
         game.updateOutpostGuns(0)
         return true
       },
+      /** Yörüngeden çekirdeğe sahte roket: önce/sonra can ve yanan parça sayısı. */
+      rocketCore: (dmg: number) => {
+        game.updateOutpostGuns(0)
+        const spot = game.coreSpots.find((x) => game.colonies[x.c.planetId])
+        if (!spot) return null
+        const before = spot.c.hull
+        const shot = { alive: true, friendly: true, pos: spot.pos.clone().addScaledVector(spot.up, -0.5), prev: spot.pos.clone().addScaledVector(spot.up, 3), vel: new Vector3(), age: 0, dmg, kind: 'rocket' as const, hops: 1, mesh: new Mesh() }
+        game.hitOutpost(shot as unknown as Shot)
+        return { id: spot.c.planetId, before: Math.round(before), after: Math.round(spot.c.hull), burns: game.baseBurns.length }
+      },
+      coreHull: (id: string) => Math.round(game.colonies[id]?.hull ?? -1),
+      /** Yerdeki düşman askerinin yanına roket: patlama + (yanıcıysa) alev. */
+      rocketGround: (dmg: number) => {
+        const planet = game.focusPlanet ?? game.footPlanet
+        if (!planet) return null
+        const u = game.units.find((x) => x.alive && game.hostileToPlayer(x.faction) && x.root.position.distanceTo(planet.pos) < planet.def.radius + 5)
+        if (!u) return null
+        u.hull = Math.max(u.hull, 400)
+        const up = u.root.position.clone().sub(planet.pos).normalize()
+        const shot = { alive: true, friendly: true, pos: planet.pos.clone().addScaledVector(up, planet.def.radius), prev: new Vector3(), vel: new Vector3(), age: 0, dmg, kind: 'rocket' as const, hops: 1, mesh: new Mesh() }
+        const h0 = u.hull
+        game.groundBlast(shot as unknown as Shot, planet)
+        const h1 = u.hull
+        return { h0: Math.round(h0), h1: Math.round(h1), idx: game.units.indexOf(u), fires: game.fires.filter((f) => f.burn).length }
+      },
+      unitHp: (i: number) => (game.units[i]?.alive ? Math.round(game.units[i].hull) : -1),
       shootAA: () => {
         // Hava tareti noktasından geçen sahte bir mermi: yörüngeden isabet.
         game.updateOutpostGuns(0)

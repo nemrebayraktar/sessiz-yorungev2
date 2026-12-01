@@ -182,6 +182,7 @@ function earthShip(st: ShipStyle) {
   const canopy = new Mesh(new SphereGeometry(0.34, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), glassMat(0x6ac8ff))
   canopy.scale.set(1, 0.72, 2.1)
   canopy.position.set(0, 0.24, -1.05)
+  canopy.name = 'canopy'
   for (const z of [-1.5, -1.05, -0.6]) {
     const rib = new Mesh(new TorusGeometry(0.3, 0.025, 6, 16, Math.PI), dark)
     rib.position.set(0, 0.24, z)
@@ -331,9 +332,11 @@ function alphaShip(st: ShipStyle) {
   disc.scale.set(1, 0.22, 1)
   const dome = new Mesh(new SphereGeometry(0.72, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), glassMat(0xb88aff))
   dome.position.y = 0.26
+  dome.name = 'canopy'
   const brain = new Mesh(new SphereGeometry(0.42, 14, 10), new MeshStandardMaterial({ color: 0xe2b0ff, emissive: 0x8d5ae0, emissiveIntensity: 0.4, roughness: 0.6 }))
   brain.position.y = 0.42
   brain.scale.set(1.1, 0.9, 1)
+  brain.name = 'brain'
   const ring = new Mesh(new TorusGeometry(1.72, 0.05, 8, 48), neon)
   ring.rotation.x = Math.PI / 2
   const ring2 = new Mesh(new TorusGeometry(2.15, 0.035, 8, 56), neon)
@@ -424,8 +427,10 @@ function plantShip(st: ShipStyle) {
   tipSeed.position.z = -2.2
   const bud = new Mesh(new SphereGeometry(0.3, 12, 10), neon)
   bud.position.set(0, 0.55, -0.4)
+  bud.name = 'bud'
   g.add(pod, tipSeed, bud, glow(st.neon, 1.4))
   ;(g.children[g.children.length - 1] as Sprite).position.copy(bud.position)
+  g.children[g.children.length - 1].name = 'bud-glow'
   for (const s of [1, -1]) {
     const l = wing([[0.4 * s, -0.4], [1.6 * s, -0.9], [2.8 * s, -0.2], [2.4 * s, 0.9], [0.6 * s, 1.0]], 0.05, leaf)
     l.rotation.z = -0.15 * s
@@ -488,6 +493,7 @@ function goldShip(st: ShipStyle) {
   const canopy = new Mesh(new SphereGeometry(0.3, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), glassMat(0xffe2a0))
   canopy.scale.set(1, 0.7, 1.8)
   canopy.position.set(0, 0.25, -0.8)
+  canopy.name = 'canopy'
   g.add(body, canopy)
   for (const s of [1, -1]) {
     const w = wing([[0.4 * s, -0.2], [2.6 * s, 0.3], [2.9 * s, 0.9], [0.45 * s, 1.3]], 0.07, gold)
@@ -541,6 +547,7 @@ function cradleShip(st: ShipStyle) {
   const canopy = new Mesh(new SphereGeometry(0.62, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), glassMat(0xffd6ea))
   canopy.scale.set(1, 0.9, 1.1)
   canopy.position.set(0, 0.38, -0.55)
+  canopy.name = 'canopy'
   // Pembe tampon (beşik kenarı).
   const rim = new Mesh(new TorusGeometry(0.9, 0.12, 8, 32), pink)
   rim.rotation.x = Math.PI / 2
@@ -616,6 +623,7 @@ export function setShipHalos(root: Object3D, on: boolean) {
 
 /** Gövdenin sabit parçalarını malzemeye göre tek ağa birleştir: 30–50 çizim yerine birkaç çizim.
    Dönen gruplar ve parıltı sprite'ları olduğu gibi kalır. */
+const KEEP = new Set(['canopy', 'brain', 'bud'])
 function mergeStatic(g: Group, spinning: Set<Object3D>) {
   g.updateMatrixWorld(true)
   const inv = new Matrix4().copy(g.matrixWorld).invert()
@@ -624,6 +632,8 @@ function mergeStatic(g: Group, spinning: Set<Object3D>) {
   g.traverse((o) => {
     if (!(o instanceof Mesh)) return
     for (let a: Object3D | null = o; a && a !== g; a = a.parent) if (spinning.has(a)) return
+    // Pilot kubbesinin bulduğu parçalar (kanopi, beyin, tomurcuk) birleştirilmez.
+    if (KEEP.has(o.name)) return
     const mat = o.material as Material
     const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()) as BufferGeometry
     for (const key of Object.keys(geo.attributes)) if (key !== 'position' && key !== 'normal') geo.deleteAttribute(key)

@@ -3,7 +3,7 @@ import type { OriginId } from './origins'
 /* Gemi parçaları: düz seviye yerine her kademede iki seçenekten biri (artı/eksi dengesi),
    son kademe (5) ırka özel efsane parça. Parçalar enerji + maden + kristal ister. */
 
-export type Slot = 'hull' | 'shield' | 'weapon' | 'engine' | 'stealth'
+export type Slot = 'hull' | 'shield' | 'weapon' | 'engine' | 'stealth' | 'rocket'
 
 export type Mods = {
   hull: number
@@ -13,6 +13,12 @@ export type Mods = {
   engine: number
   /** Gürültü çarpanı: küçük = daha sessiz. */
   noise: number
+  /** Roket menzili (birim, toplanır). */
+  range: number
+  /** Roket patlama alanı artışı (toplanır; 0 = taban alan). */
+  blast: number
+  /** Yanıcı başlık gücü (vurduğu yer 2 sn yanar; toplanır). */
+  burn: number
 }
 
 export type Cost = { energy: number; ore: number; crystal: number }
@@ -25,6 +31,7 @@ export const SLOTS: { id: Slot; name: string }[] = [
   { id: 'weapon', name: 'Silah' },
   { id: 'engine', name: 'Motor' },
   { id: 'stealth', name: 'Gizlilik' },
+  { id: 'rocket', name: 'Roket' },
 ]
 
 export function tierCost(tier: number): Cost {
@@ -70,6 +77,11 @@ function choices(slot: Slot, tier: number): [Part, Part] {
         { id: `stealth-a${tier}`, slot, tier, name: `Sinyal emici ${mk}`, blurb: `Gürültü %${10 * k} azalır`, mods: { noise: 1 - 0.1 * k } },
         { id: `stealth-b${tier}`, slot, tier, name: `Yansıtıcı kaplama ${mk}`, blurb: `Gürültü %${5 * k} azalır, +${7 * k} kalkan`, mods: { noise: 1 - 0.05 * k, shield: 7 * k } },
       ]
+    case 'rocket':
+      return [
+        { id: `rocket-a${tier}`, slot, tier, name: `Geniş başlık ${mk}`, blurb: `Roket +${8 * k} menzil, patlama alanı %${15 * k} geniş; menzil sonunda da çevresini vurur`, mods: { range: 8 * k, blast: 0.15 * k } },
+        { id: `rocket-b${tier}`, slot, tier, name: `Yanıcı başlık ${mk}`, blurb: `Roket +${8 * k} menzil; vurduğu gemi, üs ya da yerdeki asker 2 sn hafifçe yanar`, mods: { range: 8 * k, burn: k } },
+      ]
   }
 }
 
@@ -93,6 +105,7 @@ const LEGEND_NAME: Record<Slot, string> = {
   weapon: 'Topu',
   engine: 'Çekirdeği',
   stealth: 'Peçesi',
+  rocket: 'Başlığı',
 }
 
 export function legendPart(race: OriginId, slot: Slot): Part {
@@ -107,8 +120,10 @@ export function legendPart(race: OriginId, slot: Slot): Part {
           ? { weapon: 1 + 0.45 * boost }
           : slot === 'engine'
             ? { engine: 1 + 0.32 * boost, noise: 0.92 }
-            : { noise: 1 - 0.35 * boost }
-  const what = slot === 'hull' ? 'gövde' : slot === 'shield' ? 'kalkan' : slot === 'weapon' ? 'ateş gücü' : slot === 'engine' ? 'hız' : 'sessizlik'
+            : slot === 'rocket'
+              ? { range: 22, blast: 0.2, burn: 2 }
+              : { noise: 1 - 0.35 * boost }
+  const what = slot === 'hull' ? 'gövde' : slot === 'shield' ? 'kalkan' : slot === 'weapon' ? 'ateş gücü' : slot === 'engine' ? 'hız' : slot === 'rocket' ? 'roket (+22 menzil, geniş ve yanıcı patlama)' : 'sessizlik'
   return { id: `legend-${race}-${slot}`, slot, tier: 5, name: `${l.prefix} ${LEGEND_NAME[slot]}`, blurb: `Efsane: çok büyük ${what}${boost > 1 ? ' (ırkının uzmanlığı, ekstra güçlü)' : ''}. Gemine ışıklı yeni bir görünüm verir.`, mods, legend: true }
 }
 
@@ -133,7 +148,7 @@ export function partById(race: OriginId, id: string): Part | null {
 
 /** Takılı parçaların toplam etkisi. */
 export function sumMods(race: OriginId, ids: string[]): Mods {
-  const out: Mods = { hull: 0, shield: 0, regen: 1, weapon: 1, engine: 1, noise: 1 }
+  const out: Mods = { hull: 0, shield: 0, regen: 1, weapon: 1, engine: 1, noise: 1, range: 0, blast: 0, burn: 0 }
   for (const id of ids) {
     const p = partById(race, id)
     if (!p) continue
@@ -143,6 +158,9 @@ export function sumMods(race: OriginId, ids: string[]): Mods {
     out.weapon *= p.mods.weapon ?? 1
     out.engine *= p.mods.engine ?? 1
     out.noise *= p.mods.noise ?? 1
+    out.range += p.mods.range ?? 0
+    out.blast += p.mods.blast ?? 0
+    out.burn += p.mods.burn ?? 0
   }
   return out
 }
