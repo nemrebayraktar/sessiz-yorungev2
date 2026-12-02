@@ -97,7 +97,18 @@
             <small id="q-hint"></small>
             <span class="q-bar"><i id="q-prog"></i></span>
           </span>
+          <span id="quest-x" class="q-x" role="button" title="Görev kartını küçült" aria-label="Görev kartını küçült">×</span>
         </button>
+        <div id="mini-tut" class="hidden" role="dialog" aria-label="Kısa eğitim">
+          <b>Kısa eğitim · fare ve harita</b>
+          <ul>
+            <li><kbd>M</kbd> haritayı açar/kapatır; <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> gezegen, sistem, galaksi.</li>
+            <li>Harita (ya da diplomasi, emirler, günlük) açıkken <kbd>V</kbd>: fare görünür, tıklayıp seçersin. Bitince yine <kbd>V</kbd>: fare gizlenir, gemi yeniden fareyle döner.</li>
+            <li>Pencere yokken <kbd>V</kbd> eskisi gibi sessiz süzülmedir.</li>
+            <li>Sol üstteki görev kartını <kbd>×</kbd> ile küçültebilirsin; yuvarlağa tıklayınca geri açılır. <kbd>J</kbd> görev günlüğü.</li>
+          </ul>
+          <button id="mini-tut-ok" type="button">Anladım</button> <small>ya da <kbd>Enter</kbd></small>
+        </div>
         <div id="skill-banner" class="hidden" aria-live="polite"><b id="skill-banner-name"></b><span id="skill-banner-text"></span></div>
         <div id="gps-mark" class="hidden" aria-hidden="true"><i>➤</i><b id="gps-name">GPS</b><span id="gps-dist"></span></div>
         <div id="quest-mark" class="hidden" aria-hidden="true"><i>◆</i><span id="quest-dist"></span></div>
@@ -224,6 +235,7 @@
             <button type="button" data-tab="sys" role="tab"><b>2</b> Sistem</button>
             <button type="button" data-tab="net" role="tab"><b>3</b> Galaksi</button>
           </div>
+          <p id="map-vhint">V: fareyi göster/gizle · M: kapat</p>
           <section id="map-planet" class="map-pane">
             <h3 class="guide-h" id="pmap-title">Bu gezegen</h3>
             <canvas id="planet-map" width="760" height="760" aria-label="Bulunduğun gezegenin haritası: ortada sen, yukarısı baktığın yön"></canvas>

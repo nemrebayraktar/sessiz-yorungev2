@@ -533,3 +533,50 @@ Kurallar `src/alliance.ts` (saf: `judgeCall`, `judgeLoan`, `judgeHonor`, `compen
 - Panel (sol alttaki DEV ya da ` tuşu): Genel (kaynak, ölümsüz, dünya ileri sar, ekip +10/+50, üsse asker), **Gemi** (geliştirme ekranı, hepsi en üst 1./2. seçenekler, sıfırla, bütün silahlar), **Herkesle** (barış/ticaret/müttefik/savaş), Işınlan, ırk ırk ilişki/ittifak/savaş/çağrı/asker, ırklar arası ittifak ve savaş, diplomasi günlüğü.
 - Eski v3–v6 sınamaları (önsöz kartından önce yazılmış) v32'de de geçmiyordu; tam test v7–v43.
 - Test: `scripts/e2e-v43.mjs` (bütün ırk pilotları, yancı gemiler, portal, gerçek kaydın korunması).
+
+### Aşama 39 (v34): İttifak kendiliğinden bozulmaz
+- Müttefike saldırılamaz: ekip "Saldır" emrinde bile müttefik askerine, taretine, çekirdeğine yürümez; yumruk, yörüngeden atış ve haritadaki filosuna ateş işlemez (mermi filodan geçer). `breakPeace` müttefikse `false` döner ve "önce Diplomasi → İttifaktan ayrıl" uyarısı verir (6 sn arayla).
+- Diplomasi kartında müttefike "Savaş ilan et" kapalı: önce ittifaktan ayrılmak gerekir.
+- İttifaktan ayrıl: ittifak ve ticaret biter, ilişki 0'a iner (gergin). Ondan sonra saldırırsan barış bozulur, savaş başlar.
+- Diplomatik kurallar (çağrıya uymamak, sözünü tutmamak) ittifakı bozmaya devam eder.
+- Test: `scripts/e2e-v44.mjs`. Tam test v7–v44.
+
+### Aşama 40 (v34): görev kartı ×, V ile fare, akıllı galaksi rotası, kısa eğitim
+- **Görev kartı:** sağ üst köşedeki × kartı küçültür (yalnız numara yuvarlağı kalır, `settings.questMini` kayıtta); yuvarlağa tıklayınca açılır. Yeni eğitim adımı gelince kart kendiliğinden açılır.
+- **V ile fare:** harita, diplomasi, emirler, günlük, geliştirme ya da kısa eğitim kartı açıkken V imleci serbest bırakır / geri kilitler (`toggleCursor`, `cursorPanelOpen`); bu pencereler açıkken imleç serbest kalınca oyun duraklamaz. Pencere yokken V eskisi gibi sessiz süzülme; pencere kapandıktan sonra imleç hâlâ açıksa ilk V onu gizler. M ile harita kapanınca imleç kendiliğinden kilitlenir.
+- **Kısa eğitim kartı** (`#mini-tut`, `settings.miniTut`): oyun başında bir kez; M/1/2/3, V ile fare, görev kartı ×. Sonra genişletilecek.
+- **Galaksi rotası:** `nextGate` hedefe uzaklığı kapı ağında hesaplar (`gateDist`); bulunduğun sistemde eşit kapı sayılı seçeneklerden sana en yakın kapıyı seçer ve sistem değişene dek o seçimde kalır (`gateChoice`).
+- **Kazara kapı geçişi yok:** rotan varken rotanın kullanmadığı bir solucan deliğine değersen kenara itilirsin ve uyarı çıkar; 4 sn içinde yeniden girersen bilerek geçersin (`gateOk`, `routeGate`).
+- Test: `scripts/e2e-v45.mjs`. Tam test v7–v45 (yeni kapsayıcıda yazılımsal GL'li tarayıcı belleği 6 GB'a sınırlı; uzun testler çökerse `run3.sh` gibi en çok 3 kez denenir; v32 de aynı yerde çöküyordu).
+
+## Yeni dosya yapısı (v35)
+
+`game.ts` artık tek dev dosya değil. `Game` sınıfının alanları, yapıcısı ve çekirdek döngüsü `src/game.ts`'te (~1.200 satır); metotlar konu konu `src/game/` altında:
+
+| Dosya | İçerik |
+| --- | --- |
+| `game/shared.ts` | Ortak türler (Planet, Fleet, Enemy, Shot…), sabitler, geçici vektörler (vA, vB…) |
+| `game/dongu.ts` | Ana döngü, harita güncellemesi, giriş, kamera |
+| `game/diplomasi.ts` | Diplomasi paneli, ittifak kartı, ırk ilişkileri |
+| `game/gorevler.ts` | Karanlık orman, görevler, günlük, filolar, rota (nextGate) |
+| `game/uzaysavasi.ts` | Atışlar, roket, uzay savaşı, HUD |
+| `game/kayit.ts` | Kaçış, yeniden başlatma, kayıt, geliştirme ekranı |
+| `game/harita.ts` | Galaksi ve sistem haritaları, arayüz bağlama |
+| `game/sahne.ts` | Sahne kurulumu, havuzlar, final montajı |
+| `game/evren.ts` | Kara delikler, geçiş, baskınlar, gezegen yerleşimi |
+| `game/inis.ts` | İniş, yerliler |
+| `game/yaya.ts` | Yaya dövüşü, yetenekler, emir paneli |
+| `game/birlikler.ts` | Üs eylemleri, birlikler, işçiler |
+| `game/eslik.ts` | Eşlik gemileri, yörüngeden garnizon, hava savunma |
+| `game/irklar.ts` | Karakol topları, ırk hamleleri, ittifak anlaşmaları |
+| `game/karasavasi.ts` | Irklar arası kara çatışması, savunma, eğitim |
+| `game/testkancalari.ts` | `window.__sessiz` test kancaları |
+| `game/rota.ts` | Kapı ağı hesapları (saf fonksiyonlar, birim testli) |
+
+Nasıl çalışır: her dosya `export const xMethods = { foo(this: Game, …) { … } }` biçiminde metot taşır; `game.ts` sonunda `Object.assign(Game.prototype, …)` ile sınıfa ekler. Her dosyanın sonundaki `declare module '../game' { interface Game { … } }` bloğu o dosyadaki metotların imzalarıdır. **Yeni metot:** ilgili dosyaya yaz, imzasını aynı dosyanın sonundaki bloğa ekle. Alanlar (durum) `game.ts`'teki sınıfta kalır. Erişim belirleyicileri (`private`) kaldırıldı: parçalar her alana erişir.
+
+Testler:
+- `npm test` — birim testleri (vitest, tarayıcısız, ~2 sn): kapı ağı ve rota, diplomasi eşikleri, gemi parçaları ve roket menzili sınırı, dünya tohumu. Saf kural kodu (`diplomacy.ts`, `alliance.ts`, `parts.ts`, `game/rota.ts`) buraya test eklenerek değiştirilir.
+- `npm run build && npm run test:e2e` — uçtan uca testlerin hepsi (v7…), sırayla, tarayıcı çökmesinde en çok 3 deneme, özet `test-results/ozet.json`. `npm run test:e2e -- hizli` kısa set; `npm run test:e2e -- 44 45` seçili sürümler.
+- Dil: TypeScript kalır (tarayıcı + Three.js için en uygunu; Roblox taşımasında kural modülleri Luau'ya çevrilir).
+- Yedek: v34'ün tek dosyalı hali GitHub'da `yedek-v34-dal` dalında (v33: `yedek-v33-dal`). Geri dönmek için: `git checkout yedek-v34-dal`.
