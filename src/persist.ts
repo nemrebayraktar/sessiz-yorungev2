@@ -11,6 +11,10 @@ export type Settings = {
   music: boolean
   /** Dünya insanı astronotu: erkek ya da kadın. */
   gender: 'm' | 'f'
+  /** Görev kartı küçültülmüş mü (× ile). */
+  questMini?: boolean
+  /** Başlangıçtaki kısa eğitim kartı görüldü mü. */
+  miniTut?: boolean
 }
 
 export type SaveData = {
@@ -55,6 +59,8 @@ export function loadSave(): SaveData {
         guide: s?.guide === false ? false : true,
         music: s?.music === false ? false : true,
         gender: s?.gender === 'f' ? 'f' : 'm',
+        questMini: Boolean(s?.questMini),
+        miniTut: Boolean(s?.miniTut),
       },
     }
   } catch {

@@ -533,3 +533,18 @@ Kurallar `src/alliance.ts` (saf: `judgeCall`, `judgeLoan`, `judgeHonor`, `compen
 - Panel (sol alttaki DEV ya da ` tuşu): Genel (kaynak, ölümsüz, dünya ileri sar, ekip +10/+50, üsse asker), **Gemi** (geliştirme ekranı, hepsi en üst 1./2. seçenekler, sıfırla, bütün silahlar), **Herkesle** (barış/ticaret/müttefik/savaş), Işınlan, ırk ırk ilişki/ittifak/savaş/çağrı/asker, ırklar arası ittifak ve savaş, diplomasi günlüğü.
 - Eski v3–v6 sınamaları (önsöz kartından önce yazılmış) v32'de de geçmiyordu; tam test v7–v43.
 - Test: `scripts/e2e-v43.mjs` (bütün ırk pilotları, yancı gemiler, portal, gerçek kaydın korunması).
+
+### Aşama 39 (v34): İttifak kendiliğinden bozulmaz
+- Müttefike saldırılamaz: ekip "Saldır" emrinde bile müttefik askerine, taretine, çekirdeğine yürümez; yumruk, yörüngeden atış ve haritadaki filosuna ateş işlemez (mermi filodan geçer). `breakPeace` müttefikse `false` döner ve "önce Diplomasi → İttifaktan ayrıl" uyarısı verir (6 sn arayla).
+- Diplomasi kartında müttefike "Savaş ilan et" kapalı: önce ittifaktan ayrılmak gerekir.
+- İttifaktan ayrıl: ittifak ve ticaret biter, ilişki 0'a iner (gergin). Ondan sonra saldırırsan barış bozulur, savaş başlar.
+- Diplomatik kurallar (çağrıya uymamak, sözünü tutmamak) ittifakı bozmaya devam eder.
+- Test: `scripts/e2e-v44.mjs`. Tam test v7–v44.
+
+### Aşama 40 (v34): görev kartı ×, V ile fare, akıllı galaksi rotası, kısa eğitim
+- **Görev kartı:** sağ üst köşedeki × kartı küçültür (yalnız numara yuvarlağı kalır, `settings.questMini` kayıtta); yuvarlağa tıklayınca açılır. Yeni eğitim adımı gelince kart kendiliğinden açılır.
+- **V ile fare:** harita, diplomasi, emirler, günlük, geliştirme ya da kısa eğitim kartı açıkken V imleci serbest bırakır / geri kilitler (`toggleCursor`, `cursorPanelOpen`); bu pencereler açıkken imleç serbest kalınca oyun duraklamaz. Pencere yokken V eskisi gibi sessiz süzülme; pencere kapandıktan sonra imleç hâlâ açıksa ilk V onu gizler. M ile harita kapanınca imleç kendiliğinden kilitlenir.
+- **Kısa eğitim kartı** (`#mini-tut`, `settings.miniTut`): oyun başında bir kez; M/1/2/3, V ile fare, görev kartı ×. Sonra genişletilecek.
+- **Galaksi rotası:** `nextGate` hedefe uzaklığı kapı ağında hesaplar (`gateDist`); bulunduğun sistemde eşit kapı sayılı seçeneklerden sana en yakın kapıyı seçer ve sistem değişene dek o seçimde kalır (`gateChoice`).
+- **Kazara kapı geçişi yok:** rotan varken rotanın kullanmadığı bir solucan deliğine değersen kenara itilirsin ve uyarı çıkar; 4 sn içinde yeniden girersen bilerek geçersin (`gateOk`, `routeGate`).
+- Test: `scripts/e2e-v45.mjs`. Tam test v7–v45 (yeni kapsayıcıda yazılımsal GL'li tarayıcı belleği 6 GB'a sınırlı; uzun testler çökerse `run3.sh` gibi en çok 3 kez denenir; v32 de aynı yerde çöküyordu).

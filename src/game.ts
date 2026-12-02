@@ -1190,7 +1190,7 @@ class Game {
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.renderer.domElement
       // Diyalog, brifing, emir/diplomasi paneli ya da fotoğraf modu için imleç serbest bırakılınca oyun duraklamaz.
-      const panel = this.encounter || this.briefing || this.photo || this.orderOpen || this.cine || this.fall || this.readingOpen() || !must<HTMLElement>('diplo').classList.contains('hidden') || !must<HTMLElement>('boarding').classList.contains('hidden')
+      const panel = this.encounter || this.briefing || this.photo || this.orderOpen || this.cine || this.fall || this.readingOpen() || !must<HTMLElement>('diplo').classList.contains('hidden') || !must<HTMLElement>('boarding').classList.contains('hidden') || this.cursorFree || this.cursorPanelOpen() || !document.getElementById('mini-tut')?.classList.contains('hidden')
       if (!locked && (this.mode === 'map' || this.mode === 'combat') && !this.suppressPause && !panel) this.pause()
     })
   }
@@ -1322,14 +1322,43 @@ class Game {
 
   private orderWasShip = false
   private ordersRefreshT = 1
+  /** Fareyi isteyen bir pencere açık mı (harita, diplomasi, emirler, günlük, geliştirme). */
+  cursorPanelOpen() {
+    return ['starmap', 'diplo', 'orders', 'journal', 'upgrade', 'mini-tut'].some((id) => !document.getElementById(id)?.classList.contains('hidden'))
+  }
+  /** Pencere açıkken V: fareyi göster/gizle (kilitliyse bırakır, serbestse geri kilitler). */
+  cursorFree = false
+  toggleCursor() {
+    const locked = Boolean(document.pointerLockElement)
+    if (locked) {
+      this.input.exitLock()
+      this.cursorFree = true
+      this.toast('Fare açık: tıklayıp seç. Bitince V ile gizle.')
+    } else {
+      this.input.requestLock()
+      this.cursorFree = false
+    }
+    return !locked
+  }
   private handleGlobalKeys() {
+    // Pencere kapandıktan sonra fare hâlâ açıksa V önce fareyi gizler (sessiz süzülme ikinci basışta).
+    const freeLeft = this.cursorFree && !document.pointerLockElement && !this.touchy()
+    if (this.input.pressed('KeyV') && (this.cursorPanelOpen() || freeLeft) && (this.mode === 'map' || this.mode === 'combat')) {
+      this.input.consume('KeyV')
+      this.toggleCursor()
+    }
     // M: harita (aç/kapat); Shift+M: sesi kapat/aç.
     if (this.input.pressed('KeyM')) {
       if (this.input.down('ShiftLeft') || this.input.down('ShiftRight')) this.toggleMute()
       else if (this.mode === 'map' || this.mode === 'combat') {
         const open = !must<HTMLElement>('starmap').classList.contains('hidden')
-        if (open) must<HTMLElement>('starmap').classList.add('hidden')
-        else this.openMap()
+        if (open) {
+          must<HTMLElement>('starmap').classList.add('hidden')
+          if (this.cursorFree && !this.cursorPanelOpen() && !this.touchy()) {
+            this.cursorFree = false
+            this.input.requestLock()
+          }
+        } else this.openMap()
       }
     }
     if (!must<HTMLElement>('starmap').classList.contains('hidden')) {
@@ -2972,7 +3001,7 @@ class Game {
           this.toast(`${factionName(o.id)}: "${PERSONA[o.id].angry}"`)
         }
       })
-      act(r.vassal ? 'Bağımsızlık ver' : 'Savaş ilan et', r.vassal || r.rel > -60, () => {
+      act(r.vassal ? 'Bağımsızlık ver' : r.ally ? 'Savaş ilan et (önce ittifaktan ayrıl)' : 'Savaş ilan et', r.vassal || (!r.ally && r.rel > -60), () => {
         if (r.vassal) {
           r.vassal = false
           bump(r, 30)
@@ -3664,11 +3693,36 @@ class Game {
     return at < 0 || this.questIdx >= at
   }
 
+  /** Görev kartını küçült / aç (× ile). Yeni bir eğitim adımı gelince kart kendiliğinden açılır. */
+  setQuestMini(on: boolean) {
+    this.save.settings.questMini = on
+    writeSave(this.save)
+    document.getElementById('quest')?.classList.toggle('mini', on)
+    if (on) this.toast('Görev kartı küçüldü: yuvarlağa tıklayınca geri açılır (J: görev günlüğü).')
+  }
+  private questMiniIdx = -1
+  /** Başlangıçta bir kez: fare (V) ve harita için kısa eğitim kartı. */
+  showMiniTut() {
+    if (this.save.settings.miniTut) return
+    document.getElementById('mini-tut')?.classList.remove('hidden')
+  }
+  closeMiniTut() {
+    document.getElementById('mini-tut')?.classList.add('hidden')
+    this.save.settings.miniTut = true
+    writeSave(this.save)
+    if (this.mode === 'map' && !this.touchy() && !this.cursorPanelOpen()) this.input.requestLock()
+  }
   private paintQuest(force: boolean) {
     const el = document.getElementById('quest')
     if (!el) return
     const show = this.save.settings.guide && (this.mode === 'map' || this.mode === 'combat')
     el.classList.toggle('hidden', !show)
+    if (this.questMiniIdx !== this.questIdx) {
+      // Yeni adım: küçültülmüş kart açılır (serbest oyunda küçük kalır).
+      if (this.questMiniIdx >= 0 && this.quest().id !== 'free' && this.save.settings.questMini) this.save.settings.questMini = false
+      this.questMiniIdx = this.questIdx
+    }
+    el.classList.toggle('mini', Boolean(this.save.settings.questMini))
     el.classList.toggle('done', this.questDoneT > 0)
     if (!show && !force) return
     const q = this.quest()
@@ -3966,10 +4020,27 @@ class Game {
     return Boolean(f && (f === this.originId || this.raceSeen.has(f) || this.relOf(f).known))
   }
   /** Barışta (ya da gergin ama savaşta olmayan) bir ırka saldırırsan barış bozulur: artık savaştasınız. */
+  /** Müttefikin mi? Müttefike saldırılamaz: önce Diplomasi'den ittifaktan ayrılmak gerekir. */
+  allyOfMe(f: string | null | undefined) {
+    return Boolean(f && f !== this.originId && this.relOf(f as OriginId).ally)
+  }
+  private allyWarnT = -1e9
+  /** Müttefike saldırı engellendi: ne yapman gerektiğini söyle (sık tekrarlamadan). */
+  allyBlocked(f: OriginId) {
+    const now = performance.now()
+    if (now - this.allyWarnT < 6000) return
+    this.allyWarnT = now
+    this.toast(`${factionName(f)} müttefikin: sen de ekibin de onlara saldıramazsınız. Saldırmak için önce Diplomasi → İttifaktan ayrıl.`)
+  }
+  /** Barışı bozar; müttefikse bozmaz ve false döner (saldırı geçersiz). */
   breakPeace(f: OriginId | undefined) {
-    if (!f || f === this.originId || this.finLog) return
+    if (!f || f === this.originId || this.finLog) return true
     const r = this.relOf(f)
-    if (stance(r) === 'savaş') return
+    if (r.ally) {
+      this.allyBlocked(f)
+      return false
+    }
+    if (stance(r) === 'savaş') return true
     r.known = true
     r.rel = Math.min(r.rel, -70)
     r.cool = 0
@@ -4000,6 +4071,7 @@ class Game {
       }
     }
     this.callAllies(f, this.originId, 'senin saldırın')
+    return true
   }
 
   /** "X, Y'ye savaş açtı" haberi: iki ırkı da tanıyorsan, çift başına bir kez. */
@@ -4280,23 +4352,47 @@ class Game {
     return hole ? hole.pos : null
   }
 
-  private nextGate(from: UniId, goal: UniId): UniId | null {
-    const queue: { id: UniId; via: UniId | null }[] = [{ id: from, via: null }]
-    const seen = new Set<UniId>([from])
+  /** Kapı ağında her sistemin hedefe kaç kapı uzak olduğu. */
+  private gateDist(goal: UniId) {
+    const dist = new Map<UniId, number>([[goal, 0]])
+    const queue: UniId[] = [goal]
     while (queue.length) {
-      const cur = queue.shift()
-      if (!cur) break
-      const links = UNIVERSES[cur.id].holes.filter((h) => h.kind === 'worm' && h.to)
-      for (const link of links) {
-        const to = link.to as UniId
-        if (seen.has(to)) continue
-        if (to === goal) return cur.id === from ? to : cur.via
-        seen.add(to)
-        queue.push({ id: to, via: cur.id === from ? to : cur.via })
+      const cur = queue.shift() as UniId
+      for (const h of UNIVERSES[cur].holes) {
+        if (h.kind !== 'worm' || !h.to || dist.has(h.to)) continue
+        dist.set(h.to, (dist.get(cur) ?? 0) + 1)
+        queue.push(h.to)
       }
     }
-    return null
+    return dist
   }
+  /** Bu sistemde seçilen kapı: aynı kapı sayısında en yakın kapı; sistem değişene kadar sabit kalır. */
+  gateChoice: { uni: UniId; goal: UniId; to: UniId } | null = null
+  /** Hedefe en az kapıdan giden sıradaki kapı. Bulunduğun sistemde eşit seçenekler varsa sana en yakın kapı. */
+  private nextGate(from: UniId, goal: UniId): UniId | null {
+    if (from === goal) return null
+    const dist = this.gateDist(goal)
+    const here = dist.get(from)
+    if (here === undefined) return null
+    const options = UNIVERSES[from].holes.filter((h) => h.kind === 'worm' && h.to && dist.get(h.to) === here - 1).map((h) => h.to as UniId)
+    if (!options.length) return null
+    if (from !== this.universeId || options.length === 1) return options[0]
+    const c = this.gateChoice
+    if (c && c.uni === from && c.goal === goal && options.includes(c.to)) return c.to
+    let best = options[0]
+    let bd = Infinity
+    for (const to of options) {
+      const hole = this.holes.find((h) => h.kind === 'worm' && h.to === to)
+      const d = hole ? hole.pos.distanceTo(this.pos) : Infinity
+      if (d < bd) {
+        bd = d
+        best = to
+      }
+    }
+    this.gateChoice = { uni: from, goal, to: best }
+    return best
+  }
+
 
   private paintRoute() {
     const spot = this.waypoint()
@@ -4848,8 +4944,12 @@ class Game {
     for (const fleet of this.fleets) {
       if (fleet.state === 'leave' && !fleet.faction) continue
       if (distPointSeg(fleet.pos, shot.prev, shot.pos) > 6.5) continue
-      this.impactFx(shot.kind, fleet.pos, shot.pos)
       const f = fleet.faction
+      if (f && this.allyOfMe(f)) {
+        this.allyBlocked(f)
+        continue
+      }
+      this.impactFx(shot.kind, fleet.pos, shot.pos)
       if (f && stance(this.relOf(f)) !== 'savaş') this.breakPeace(f)
       fleet.talked = true
       this.beginCombat(fleet)
@@ -6582,6 +6682,7 @@ class Game {
       if (this.save.settings.guide && this.testGates !== false) this.startAtHome()
       this.snapCamera = true
       this.input.requestLock()
+      this.showMiniTut()
     })
   }
 
@@ -8879,7 +8980,15 @@ class Game {
         this.startRun()
       }
     })
-    must<HTMLButtonElement>('quest').addEventListener('click', () => this.openJournal('quest'))
+    must<HTMLButtonElement>('quest').addEventListener('click', () => {
+      if (this.save.settings.questMini) this.setQuestMini(false)
+      else this.openJournal('quest')
+    })
+    must<HTMLElement>('quest-x').addEventListener('click', (e) => {
+      e.stopPropagation()
+      this.setQuestMini(true)
+    })
+    must<HTMLButtonElement>('mini-tut-ok').addEventListener('click', () => this.closeMiniTut())
     must<HTMLButtonElement>('pa-journal').addEventListener('click', () => this.openJournal('quest'))
     must<HTMLButtonElement>('journal-x').addEventListener('click', () => must<HTMLElement>('journal').classList.add('hidden'))
     must<HTMLElement>('journal').addEventListener('click', (e) => {
@@ -10531,11 +10640,36 @@ class Game {
           }
           return false
         }
+        // Rotan bu kapıdan geçmiyorsa yanlışlıkla başka sisteme atlama: ilk değişte kenara it, 4 sn içinde
+        // yeniden girersen geçersin (bilerek girmek serbest).
+        const want = this.routeGate()
+        if (want && want !== hole.to && !(this.gateOk && this.gateOk.to === hole.to && this.gateOk.t > 0)) {
+          vB.subVectors(this.pos, hole.pos).normalize()
+          this.pos.copy(hole.pos).addScaledVector(vB, 16)
+          this.vel.multiplyScalar(0.3).addScaledVector(vB, 12)
+          this.gateOk = { to: hole.to, t: 4 }
+          this.toast(`Bu kapı ${UNIVERSES[hole.to].name} sistemine çıkıyor; rotan ${UNIVERSES[want].name} kapısından. Yine de girmek istiyorsan 4 sn içinde tekrar gir.`)
+          return false
+        }
+        this.gateOk = null
         this.transit(hole.to)
         return true
       }
     }
+    if (this.gateOk) {
+      this.gateOk.t -= 1 / 60
+      if (this.gateOk.t <= 0) this.gateOk = null
+    }
     return false
+  }
+  /** Bilerek girilen rota dışı kapı (4 sn). */
+  private gateOk: { to: UniId; t: number } | null = null
+  /** Rotanın bu sistemde kullandığı kapı (yoksa null). */
+  routeGate(): UniId | null {
+    const r = this.route
+    if (!r) return null
+    if (r.system === this.universeId) return r.kind === 'worm' && r.id !== this.universeId ? (r.id as UniId) : null
+    return this.nextGate(this.universeId, r.system)
   }
 
   private transit(to: UniId) {
@@ -13263,8 +13397,8 @@ class Game {
       const dist = vK.length()
       if (dist > reach + u.spec.radius || dist < 0.001) continue
       if (this.footForward.dot(vK.multiplyScalar(1 / dist)) < 0.1) continue
-      // Barıştaki ırkın askerine vurursan barış bozulur.
-      this.breakPeace(u.faction)
+      // Barıştaki ırkın askerine vurursan barış bozulur; müttefike vurulmaz.
+      if (!this.breakPeace(u.faction)) continue
       landed = true
       this.hitUnit(u, dmg, vJ, planet, true, 'player')
     }
@@ -13274,7 +13408,7 @@ class Game {
       for (const t of c.turrets.slice()) {
         if (!t.alive) continue
         this.surfacePos(this.worldDir(t.dir, planet, vL), planet, 1, vK)
-        if (vK.distanceTo(this.pos) < reach + TURRET_RADIUS) this.breakPeace(c.owner)
+        if (vK.distanceTo(this.pos) < reach + TURRET_RADIUS && !this.breakPeace(c.owner)) continue
         vK.sub(this.pos)
         const dist = vK.length()
         if (dist > reach + TURRET_RADIUS || dist < 0.001) continue
@@ -13294,8 +13428,7 @@ class Game {
       const meL = this.toLocal(vO1.copy(this.pos).sub(planet.pos).normalize(), planet, new Vector3())
       const R0 = planet.def.radius
       const touching = ((c.core?.userData.blocks as { dir: Vector3; r: number }[] | undefined) ?? []).some((b) => this.arc(meL, b.dir, R0) <= b.r + reach)
-      if (dist > 0.001 && ((dist < reach + coreR && this.footForward.dot(vK.multiplyScalar(1 / dist)) > -0.35) || touching)) {
-        this.breakPeace(c.owner)
+      if (dist > 0.001 && ((dist < reach + coreR && this.footForward.dot(vK.multiplyScalar(1 / dist)) > -0.35) || touching) && this.breakPeace(c.owner)) {
         landed = true
         c.hull -= dmg
         this.besiege(c.planetId)
@@ -15300,6 +15433,8 @@ class Game {
         if (!v.alive || v.faction === u.faction || this.pacted(u.faction, v.faction)) continue
         // Barıştaki ırkla ekibin ve onların askerleri kendiliğinden kapışmaz (ekibe "Saldır" dersen barış bozulur).
         if (u.squad && !v.invader && !this.hostileToPlayer(v.faction) && this.squadOrder !== 'saldir') continue
+        // Müttefike "Saldır" emrinde bile dokunulmaz (önce ittifaktan ayrılmak gerekir).
+        if (u.squad && !v.invader && this.allyOfMe(v.faction)) continue
         if (v.squad && !u.invader && !this.hostileToPlayer(u.faction)) continue
         const d = this.arc(u.dir, v.dir, R)
         // Yerleşimciler üssü savunmak için istilacıları uzaktan da fark eder.
@@ -15351,7 +15486,7 @@ class Game {
         target = null
         best = 99
       }
-      if (!squadHolds && (u.invader || u.squad) && c && coreDir && u.faction !== c.owner) {
+      if (!squadHolds && (u.invader || u.squad) && c && coreDir && u.faction !== c.owner && !(u.squad && this.allyOfMe(c.owner))) {
         // Savunmacı kalmadıysa ekip kalan taretlere yürür (hepsi düşünce üs teslim olur; çekirdeği yıkmak yerine).
         const noDef = u.squad && kind === 'none' && !list.some((x) => x.alive && !x.invader && !x.squad && x.colonyId === c.planetId && x.faction === c.owner && x.kind !== 'worker')
         for (const t of c.turrets) {
@@ -15465,7 +15600,7 @@ class Game {
           else this.surfacePos(target, planet, 1.5, vL)
           this.tracers.fire(vM, vL, u.spec.color, 0.14, 0.18)
         }
-        if (u.squad && (kind === 'unit' || kind === 'turret' || kind === 'core')) this.breakPeace(kind === 'unit' && enemy ? enemy.faction : c?.owner)
+        if (u.squad && (kind === 'unit' || kind === 'turret' || kind === 'core') && !this.breakPeace(kind === 'unit' && enemy ? enemy.faction : c?.owner)) continue
         if (kind === 'player') this.footHurt(dmg)
         else if (kind === 'unit' && enemy) this.hitUnit(enemy, dmg, u.dir, planet, u.faction === this.originId, 'unit', this.unitLabel(u))
         else if (kind === 'local' && prey) this.hitLocal(prey, dmg, planet, u.dir, 'unit', !u.squad)
@@ -17217,8 +17352,8 @@ class Game {
     for (const spot of this.turretSpots) {
       if (!spot.t.alive || !this.colonies[spot.c.planetId]) continue
       if (distPointSeg(spot.pos, shot.prev, shot.pos) < 2.8) {
+        if (!this.breakPeace(spot.c.owner)) return true
         this.baseFocus = { id: spot.c.planetId, t: 14 }
-        this.breakPeace(spot.c.owner)
         spot.t.hull -= shot.dmg
         this.floatDamage(spot.pos, Math.max(1, Math.round(shot.dmg)))
         if (spot.t.hull > 0) this.igniteBase(spot, shot)
@@ -17236,8 +17371,8 @@ class Game {
     for (const spot of this.coreSpots) {
       if (!this.colonies[spot.c.planetId]) continue
       if (distPointSeg(spot.pos, shot.prev, shot.pos) < 4.6) {
+        if (!this.breakPeace(spot.c.owner)) return true
         this.baseFocus = { id: spot.c.planetId, t: 14 }
-        this.breakPeace(spot.c.owner)
         this.callDefense(spot.c, this.playerThreat())
         // Yörüngeden bombardıman çekirdeği en fazla %30'a kadar indirir: üssü almak için inmek gerekir.
         const floor = spot.c.hullMax * 0.3
@@ -18168,14 +18303,16 @@ class Game {
     const r = this.relOf(f)
     if (!r.ally) return false
     r.ally = false
-    bump(r, -12)
+    r.trade = false
+    // İlişki sıfırlanır: artık dost değilsiniz; saldırırsan savaş başlar.
+    r.rel = Math.min(r.rel, 0)
     r.trust = Math.max(0, r.trust - 15)
     this.raceLog(f, 'seninle ittifakını bitirdin')
     for (const k of this.contracts) {
       if (k.borrower === this.originId && k.lender === f && ['travel', 'active', 'due'].includes(k.state)) this.breakDeal(k, 'ittifaktan ayrıldın')
       if (k.lender === this.originId && k.borrower === f && k.state === 'ask') this.refuseLoan(k, 'ittifak bitti')
     }
-    this.toast(`${factionName(f)} ile ittifakı bitirdin. Barış sürüyor ama artık dost değilsiniz.`)
+    this.toast(`${factionName(f)} ile ittifakı bitirdin: ilişki sıfırlandı (0, ticaret bitti). Artık saldırabilirsin; saldırırsan savaş başlar.`)
     this.feed('✖', `${factionName(f)} ile ittifaktan ayrıldın`, 'info')
     return true
   }
@@ -19968,6 +20105,7 @@ class Game {
         easy: game.save.settings.easy,
         origin: game.originId,
         universe: game.universeId,
+        silent: game.silent,
         stunned: game.enemies.filter((e) => e.alive && e.stun > 0).length,
         well: game.wellLife,
         enemyWells: game.enemyWells.filter((well) => well.alive).length,
@@ -22326,6 +22464,32 @@ class Game {
         return game.routeLine.visible
       },
       routeOn: () => game.routeLine.visible,
+      /** Galaksi rotası: hedef sistem; döner: bu sistemde seçilen kapı. */
+      routeSystem: (sys: string) => {
+        game.route = { kind: 'worm', id: sys, system: sys as UniId }
+        game.gateChoice = null
+        return game.routeGate()
+      },
+      /** Bu sistemdeki bir kapının yanına (gap birim) koy. */
+      nearGate: (to: string, gap = 40) => {
+        const h = game.holes.find((x) => x.kind === 'worm' && x.to === to)
+        if (!h) return false
+        game.pos.copy(h.pos).add(new Vector3(gap, 0, 0))
+        game.vel.set(0, 0, 0)
+        game.gateChoice = null
+        return true
+      },
+      gateDists: () => game.holes.filter((x) => x.kind === 'worm').map((x) => ({ to: x.to, d: Math.round(x.pos.distanceTo(game.pos)) })),
+      /** Kapının içine gir (hazards bir kez). */
+      enterGateTo: (to: string) => {
+        const h = game.holes.find((x) => x.kind === 'worm' && x.to === to)
+        if (!h) return null
+        game.pos.copy(h.pos).add(new Vector3(3, 0, 0))
+        game.transitionLock = 0
+        return game.hazards()
+      },
+      cursorPanel: () => game.cursorPanelOpen(),
+      questMini: () => document.getElementById('quest')?.classList.contains('mini') ?? false,
       waypointNow: () => {
         const w = game.waypoint()
         return w ? { x: w.x, y: w.y, z: w.z } : null

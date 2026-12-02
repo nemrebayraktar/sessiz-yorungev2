@@ -1109,3 +1109,18 @@ body.fin-giant #cine-skip { display: none; }
 #journal > .panel { height: min(640px, 86vh); max-height: 86vh; }
 #journal-body .quest-skip { width: auto; min-width: 0; align-self: flex-end; margin: 0 0 2px; padding: 6px 12px; font-size: 13px; }
 .dev-tag { position: fixed; left: 64px; bottom: 14px; z-index: 9000; padding: 3px 8px; border-radius: 6px; background: rgba(40, 10, 6, 0.7); color: #ffb39e; font-size: 11px; letter-spacing: 0.08em; pointer-events: none; }
+
+/* Görev kartı: × ile küçült (yalnız numara yuvarlağı kalır), tıklayınca geri açılır. */
+#quest .q-x { position: absolute; top: -11px; right: -11px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #1a1208; border: 2px solid rgba(255, 190, 110, 0.75); color: #ffe2b0; font-size: 17px; line-height: 1; cursor: pointer; }
+#quest .q-x:hover { background: #3a2410; color: #fff; }
+#quest.mini { width: auto; padding: 6px; border-radius: 999px; }
+#quest.mini .q-body, #quest.mini .q-x { display: none; }
+/* Başlangıçtaki kısa eğitim kartı (sonra genişletilecek). */
+#mini-tut { position: absolute; right: 22px; top: 150px; z-index: 6; width: min(380px, 90vw); padding: 14px 16px 12px; border-radius: 14px; background: rgba(8, 12, 20, 0.92); border: 2px solid rgba(140, 200, 255, 0.6); color: #e8eef8; font-size: 14px; line-height: 1.45; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); pointer-events: auto; }
+#mini-tut > b { display: block; font-size: 15px; color: #bfe2ff; margin-bottom: 6px; }
+#mini-tut ul { margin: 0 0 10px; padding-left: 18px; }
+#mini-tut li { margin-bottom: 4px; }
+#mini-tut kbd { display: inline-block; min-width: 20px; padding: 0 5px; border-radius: 5px; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.3); font: 600 12px/18px Outfit, sans-serif; text-align: center; }
+#mini-tut button { padding: 6px 16px; border-radius: 999px; border: 0; background: #8cc8ff; color: #06101c; font-weight: 700; cursor: pointer; }
+#map-vhint { font-size: 13px; color: #bfe2ff; margin: 4px 0 0; }
+@media (max-width: 820px) { #mini-tut { right: 10px; top: 70px; font-size: 12px; } }
