@@ -1602,20 +1602,14 @@ export function addPilotSeat(root: Group, kind: string) {
   let px = x
   let py = y
   let pz = z
-  if (canopy) {
-    const r0 = (canopy.geometry as SphereGeometry).parameters?.radius ?? 0.5
-    const old = canopy.material as MeshStandardMaterial
-    glass.color.copy(old.color).lerp(new Color(0xffffff), 0.6)
-    canopy.material = glass
-    old.dispose()
-    canopy.renderOrder = 3
-    // Kanopinin tabanı koltuğun hemen altında; pilotun kafası içine sığar.
-    canopy.scale.set(Math.max(canopy.scale.x, (h * 0.56) / r0), (h * 0.76) / r0, Math.max(canopy.scale.z, (h * 0.78) / r0))
-    canopy.position.y = Math.max(canopy.position.y, y) - h * 0.06
+  if (canopy && !CAB.has(kind)) {
+    // Kafanın üstünde top (kubbe) yok: geminin kanopisi gizlenir, pilot onun yerinde açık kokpitte oturur.
+    canopy.visible = false
     px = canopy.position.x
-    py = canopy.position.y + h * 0.06
+    py = Math.max(canopy.position.y, y)
     pz = canopy.position.z
-  } else if (CAB.has(kind)) {
+  }
+  if (CAB.has(kind)) {
     // Marslı: köşeli zırhlı kabin (yan duvarlar, arka plaka, eğik ön cam, düz tavan camı); balon kubbe yok.
     const armor = new MeshStandardMaterial({ color: 0x7a3628, metalness: 0.55, roughness: 0.5 })
     const trim = new MeshStandardMaterial({ color: 0x2a120c, metalness: 0.6, roughness: 0.55 })
@@ -1647,18 +1641,15 @@ export function addPilotSeat(root: Group, kind: string) {
     cab.add(backWall, roof, shield, lip)
     seat.add(cab)
   } else {
-    const dome = new Mesh(new SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), glass)
-    dome.scale.set(h * 0.56, h * 0.76, h * 0.78)
-    dome.position.y = -h * 0.06
-    dome.renderOrder = 3
-    seat.add(dome)
-  }
-  if (!CAB.has(kind)) {
-    const rim = new Mesh(new TorusGeometry(1, 0.05, 6, 32), new MeshStandardMaterial({ color: tint, metalness: 0.7, roughness: 0.3, emissive: tint, emissiveIntensity: 0.35 }))
-    rim.rotation.x = Math.PI / 2
-    rim.scale.set(h * 0.57, h * 0.79, h * 0.57)
-    rim.position.y = -h * 0.06
-    seat.add(rim)
+    // Açık kokpit: pilotun önünde alçak, kavisli ön cam (kafanın üstü açık, top yok); kenarında ırk renginde ince şerit.
+    const screen = new Mesh(new CylinderGeometry(h * 0.5, h * 0.5, h * 0.34, 20, 1, true, Math.PI - 0.95, 1.9), glass)
+    screen.position.set(0, -h * 0.02, h * 0.06)
+    screen.rotation.x = -0.32
+    screen.renderOrder = 3
+    const edge = new Mesh(new TorusGeometry(h * 0.5, h * 0.018, 4, 20, 1.9), new MeshBasicMaterial({ color: new Color(tint).lerp(new Color(0xffffff), 0.3) }))
+    edge.rotation.set(Math.PI / 2 - 0.32, 0, Math.PI / 2 - 0.95 + Math.PI)
+    edge.position.set(0, h * 0.15, h * 0.06)
+    seat.add(screen, edge)
   }
   seat.position.set(px, py, pz)
   root.add(seat)

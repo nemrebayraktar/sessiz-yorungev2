@@ -230,6 +230,9 @@ export class Game {
   briefT = 0
   /** Test: karşılaşma diyaloğunu atla (eski testler doğrudan savaş bekler). */
   noTalk = false
+  /** Elçiyle konuş adımında elçi gönderen ırk. */
+  envoyFac: OriginId | null = null
+  envoyT = 0
   scoutT = 0
   scoutFight = false
   garibanFight = false

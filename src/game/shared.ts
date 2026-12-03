@@ -131,6 +131,10 @@ export type Fleet = {
   faction?: OriginId
   /** Karşılaşma diyaloğu yapıldı mı. */
   talked?: boolean
+  /** "Bir türle konuş" adımının elçi filosu: savaşta olmayan bir ırktan, seni bulup konuşmak ister. */
+  envoy?: boolean
+  /** Sen yerdeyken gezegenin üstünde boşta bekleme süresi (uzarsa iner ya da havadan saldırır). */
+  idleT?: number
   /** Taramayla görünür kalan süre. */
   revealed?: number
   /** Eğitimdeki izci gemi. */

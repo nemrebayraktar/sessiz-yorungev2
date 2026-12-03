@@ -950,9 +950,10 @@ export const diplomasiMethods = {
       case 'orbit':
       case 'outpost2':
         return { route: { kind: 'planet', id: this.questPlanet2, system: home }, name: this.planetName(this.questPlanet2, home) }
+      case 'meet':
+        return { route: null, name: this.envoyFac ? factionName(this.envoyFac) : 'komşu tür' }
       case 'silent':
       case 'scan':
-      case 'meet':
         return { route: null, name: '' }
       case 'walk':
       case 'mine':
@@ -1104,6 +1105,7 @@ export const diplomasiMethods = {
       this.spawnDrones()
     }
     if (this.quest().id === 'orbit') this.ensureGaribanGuard()
+    if (this.quest().id === 'meet') this.spawnEnvoy()
     if (this.quest().id === 'walk' && !this.save.settings.guide && this.testBrief && !quiet) this.tourPending = !this.tourDone
     if (this.quest().id === 'wave') {
       // Dalga görevi başlayınca bekletmeden ilk dalga yaklaşır.
@@ -1111,6 +1113,35 @@ export const diplomasiMethods = {
       if (homeC && homeC.state === 'idle') homeC.countdown = Math.min(homeC.countdown, 25)
     }
     this.paintQuest(true)
+  },
+
+  /** "Elçiyle konuş" adımı: savaşta olmadığın bir ırk (tercihen bu sistemin sahibi) elçi filosu gönderir. Herkesle
+   *  savaştaysan komşu ırk ateşkes ister (ilişki gergine çıkar). Elçi ateş etmez, seni bulur, I ile konuşulur. */
+  spawnEnvoy(this: Game) {
+    if (this.fleets.some((f) => f.envoy)) return
+    const alive = ORIGINS.map((o) => o.id).filter((id) => id !== this.originId && !this.extinct.has(id))
+    const atPeace = alive.filter((id) => stance(this.relOf(id)) !== 'savaş')
+    const local = (list: OriginId[]) => list.find((id) => homeSystem(id) === this.universeId)
+    const links = UNIVERSES[this.universeId].holes.filter((h) => h.kind === 'worm' && h.to).map((h) => h.to)
+    const near = (list: OriginId[]) => list.find((id) => links.includes(homeSystem(id)))
+    let fac = local(atPeace) ?? near(atPeace) ?? atPeace[0]
+    if (!fac) {
+      fac = local(alive) ?? near(alive) ?? alive[0]
+      if (!fac) return
+      const r = this.relOf(fac)
+      r.rel = Math.max(r.rel, 0)
+      this.toast(`${factionName(fac)} ateşkes istiyor: elçi gönderdiler.`)
+    }
+    this.envoyFac = fac
+    vA.set(0, 0, -1).applyQuaternion(this.quat)
+    const at = this.pos.clone().addScaledVector(vA, 160).add(new Vector3(40, 10, 0))
+    const f = this.spawnFleet(2, 1, at, 'hunt')
+    f.faction = fac
+    f.envoy = true
+    f.talked = false
+    f.scout = false
+    f.lastKnown.copy(this.pos)
+    this.feed('🏳', `${factionName(fac)} elçisi geliyor (I — konuş)`, 'info')
   },
 
   questTitle(this: Game, q: QuestText, target: string) {
@@ -1448,6 +1479,7 @@ declare module '../game' {
     };
     questDone(): boolean;
     questStart(i: number, quiet?: boolean): void;
+    spawnEnvoy(): void;
     questTitle(q: QuestText, target: string): string;
     questTargetColony(): Colony | null;
     bomberTick(dt: number): void;

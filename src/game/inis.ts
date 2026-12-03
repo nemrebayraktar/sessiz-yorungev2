@@ -389,12 +389,19 @@ export const inisMethods = {
       if (vO6.lengthSq() < 1e-4) vO6.set(0, 0, 1)
       p.root.up.copy(d)
       p.root.lookAt(vO4.copy(p.root.position).add(vO6))
-      if (p.phase === 'parked' && onFoot) {
+      if (p.phase === 'parked' && onFoot && !p.empty) {
         p.live = this.units.filter((u) => u.alive && u.chaser === p.id).length
-        // Hepsi öldüyse gemi boş kalır (içinde kimse yok); oradan ayrılınca kaybolur.
-        if (!p.live && !p.empty) {
+        // Mürettebatın hepsi öldüyse sahipsiz gemi infilak eder (enkazından biraz maden kalır).
+        if (!p.live) {
           p.empty = true
-          this.toast(`${factionName(p.faction)} çıkarma ekibi temizlendi: gemileri boş kaldı.`)
+          vO2.copy(p.root.position)
+          this.fx.explosion(vO2, 0xff8a3a, 1.8, d.clone())
+          this.sparks.burst(vO2, 0xffb15a, 14, 10, 1.2, d)
+          this.trauma = Math.min(0.6, this.trauma + 0.15)
+          this.addRes({ ore: 3 })
+          this.toast(`${factionName(p.faction)} çıkarma ekibi yok edildi: sahipsiz gemileri infilak etti (+3 maden).`)
+          this.dropParty(p)
+          continue
         }
       }
       // Sen kalktıysan (ya da yerden düştüysen): sağ kalanlar gemiye biner, gemi kalkar ve peşine düşer.
@@ -420,6 +427,8 @@ export const inisMethods = {
       this.sparks.burst(vO2, u.spec.color, 6, 6, 1, at)
     }
     p.live = p.crew
+    // Pilot de iner: sürücü koltuğu boş kalır; geri binince dolar ve öyle kalkar.
+    this.setPilotShown(p.root, false)
     if (p.crew) this.toast(`${factionName(p.faction)} gemisi indi: ${p.crew} asker sana koşuyor!`)
   },
 
@@ -453,6 +462,8 @@ export const inisMethods = {
       return
     }
     const root = p.root
+    // Mürettebat geri bindi: koltuk dolar, gemi öyle kalkar.
+    this.setPilotShown(root, true)
     const ldir = p.ldir.clone()
     const fac = p.faction
     const threat = p.threat
@@ -472,6 +483,12 @@ export const inisMethods = {
         f.lastKnown.copy(this.pos)
       },
     })
+  },
+
+  /** Geminin sürücü koltuğundaki pilotu göster/gizle (koltuk ve ön cam kalır). */
+  setPilotShown(this: Game, root: { getObjectByName: (n: string) => { visible: boolean } | undefined }, on: boolean) {
+    const lod = root.getObjectByName('pilot-lod')
+    if (lod) lod.visible = on
   },
 
   dropParty(this: Game, p: Party) {
@@ -1466,6 +1483,7 @@ declare module '../game' {
     unloadParty(p: Party, planet: Planet): void;
     partiesBoard(): void;
     partyLift(p: Party, planet: Planet): void;
+    setPilotShown(root: { getObjectByName: (n: string) => { visible: boolean } | undefined }, on: boolean): void;
     dropParty(p: Party): void;
     clearParties(): void;
     fleetAim(): Vector3;

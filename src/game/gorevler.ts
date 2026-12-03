@@ -291,8 +291,10 @@ export const gorevlerMethods = {
         return foot ? `gemine yürü (⌂) ve ${k('U', 'Geliştir')}: bir yuva ve bir parça seç.` : `gemideyken ${k('U', 'Geliştir')}: bir yuva ve bir parça seç.`
       case 'gate':
         return `◆ işaretindeki mor girdaba (eşik) dal.`
-      case 'meet':
-        return `bu sistemdeki bir filoya yaklaş; konuşma açılınca bir seçim yap (ya da ${k('O', 'Diplomasi')}).`
+      case 'meet': {
+        const ev = this.fleets.find((f) => f.envoy)
+        return ev ? `${factionName(ev.faction as OriginId)} elçisi ${Math.round(ev.pos.distanceTo(this.pos))} uzakta, sana geliyor: yanına gelince ${k('I', 'Konuş')} ve bir seçim yap.` : `elçi filosu yolda; birazdan gelir (ya da ${k('O', 'Diplomasi')}).`
+      }
       case 'capture':
       case 'border':
         return `ekibinle (${k('K', 'Ekip')}) düşman üssüne in, ${k('6', 'Saldır')} emri ver: savunmacıları ve taretleri düşürün, üs çöker; sonra B ile kendi üssünü kur.`
@@ -1230,6 +1232,34 @@ export const gorevlerMethods = {
   },
 
   updateFleets(this: Game, worldDt: number) {
+    // Sen yerdeyken gezegenin üstünde öylece bekleyen düşman filosu yok: ~8 sn içinde iner (asker indirir) ve
+    // bir kısmı havadan saldırır. Eskiden ancak sen ateş edince harekete geçiyorlardı.
+    if (this.layer === 'foot' && this.footPlanet && this.mode === 'map' && !this.fading) {
+      const planet = this.footPlanet
+      let go = false
+      for (const f of this.fleets) {
+        if (!f.faction || f.small || f.bomber || f.drone || f.gariban || f.scout || f.envoy || f.sortie || f.state === 'leave') continue
+        if (!this.hostileToPlayer(f.faction) || f.pos.distanceTo(planet.pos) > planet.def.radius + 520) {
+          f.idleT = 0
+          continue
+        }
+        f.idleT = (f.idleT ?? 0) + worldDt
+        if (f.idleT > 8) {
+          f.state = 'hunt'
+          f.stashed = false
+          go = true
+        }
+      }
+      if (go) this.followDown(planet, null)
+    }
+    // Elçi kaybolduysa (vuruldu, çekildi) ve konuşulmadıysa bir süre sonra yenisi gelir.
+    if (this.quest().id === 'meet' && !this.questFlags.has('meet') && !this.fleets.some((f) => f.envoy) && this.layer === 'ship') {
+      this.envoyT += worldDt
+      if (this.envoyT > 20) {
+        this.envoyT = 0
+        this.spawnEnvoy()
+      }
+    } else this.envoyT = 0
     this.seenNotice = Math.max(0, this.seenNotice - worldDt)
     const aim = this.fleetAim()
     for (let i = this.fleets.length - 1; i >= 0; i--) {
@@ -1350,10 +1380,10 @@ export const gorevlerMethods = {
           if (fleet.hailT === undefined) {
             fleet.hailT = 16
             this.audio.warning()
-            this.toast(`📡 ${factionName(fleet.faction)} filosu seni durdurmak istiyor: "${PERSONA[fleet.faction].greet}" — I ile konuş, ya da yoluna devam et.`)
+            this.toast(fleet.envoy ? `🏳 ${factionName(fleet.faction)} elçisi yanında: "${PERSONA[fleet.faction].greet}" — I ile konuş.` : `📡 ${factionName(fleet.faction)} filosu seni durdurmak istiyor: "${PERSONA[fleet.faction].greet}" — I ile konuş, ya da yoluna devam et.`)
             this.feed('📡', `${factionName(fleet.faction)} filosu yanına geldi (I — konuş)`, 'info')
           }
-          fleet.hailT -= worldDt
+          if (!fleet.envoy) fleet.hailT -= worldDt
           if (fleet.hailT <= 0) {
             fleet.talked = true
             fleet.state = 'leave'

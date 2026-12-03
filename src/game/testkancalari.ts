@@ -770,10 +770,11 @@ export const testkancalariMethods = {
         let rims = 0
         seat?.traverse((o) => {
           const g = (o as Mesh).geometry as { type?: string; parameters?: { thetaLength?: number } } | undefined
-          if (g?.type === 'SphereGeometry' && (g.parameters?.thetaLength ?? 0) < 3) domes++
+          if (g?.type === 'SphereGeometry' && (g.parameters?.thetaLength ?? 0) < 3 && o.parent === seat) domes++
           if (g?.type === 'TorusGeometry' && o.parent === seat) rims++
         })
-        const out = { cab: Boolean(seat?.getObjectByName('cab')), domes, rims, pilot: Boolean(seat?.getObjectByName('pilot-lod')) }
+        const can = v.root.getObjectByName('canopy')
+        const out = { cab: Boolean(seat?.getObjectByName('cab')), domes, rims, pilot: Boolean(seat?.getObjectByName('pilot-lod')), canopyShown: can ? can.visible : false }
         v.root.traverse((x) => (x as Mesh).geometry?.dispose())
         return out
       },
@@ -1315,7 +1316,7 @@ export const testkancalariMethods = {
         return true
       },
       partyInfo: () => ({
-        parties: game.parties.map((p) => ({ phase: p.phase, crew: p.crew, live: p.live, planet: p.planetId })),
+        parties: game.parties.map((p) => ({ phase: p.phase, crew: p.crew, live: p.live, planet: p.planetId, pilot: (p.root.getObjectByName('pilot-lod')?.visible ?? null) as boolean | null })),
         lifts: game.lifts.length,
         air: game.strafe ? game.strafe.ships.length : 0,
         pursuitAir: Boolean(game.strafe?.pursuit),
@@ -1970,6 +1971,22 @@ export const testkancalariMethods = {
         if (!planet) return null
         const ok = game.mineDeposit(planet)
         return { ok, ore: game.ore, crystal: game.crystal }
+      },
+      envoyInfo: () => {
+        const f = game.fleets.find((x) => x.envoy)
+        return f ? { fac: f.faction ?? null, state: f.state, dist: Math.round(f.pos.distanceTo(game.pos)), stance: f.faction ? stance(game.relOf(f.faction)) : null, hailT: f.hailT ?? null } : null
+      },
+      /** Elçiyi yanına getir, I ile konuş. */
+      talkEnvoy: () => {
+        const f = game.fleets.find((x) => x.envoy)
+        if (!f) return false
+        f.pos.copy(game.pos).add(new Vector3(0, 0, -12))
+        game.openEncounter(f)
+        return Boolean(game.encounter)
+      },
+      liftPilots: () => game.lifts.map((l) => (l.root.getObjectByName('pilot-lod')?.visible ?? null) as boolean | null),
+      warAll: () => {
+        for (const o of ORIGINS) if (o.id !== game.originId) game.relOf(o.id).rel = -80
       },
       encounterNow: (fac: string) => {
         if (game.layer !== 'ship') game.board()

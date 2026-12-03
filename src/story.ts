@@ -339,10 +339,10 @@ export const QUESTS: QuestText[] = [
   {
     id: 'meet',
     chapter: 'Bölüm 5 · Komşular',
-    title: 'Bir türle konuş',
-    story: 'Her filo düşman değil. Barış, ticaret, haraç ya da savaş: seçimlerin ilişkileri kalıcı olarak değiştirir.',
-    hint: 'Bir filonun yanına git ve I ile konuş (seçeneklerden birini seç) ya da O ile Diplomasi panelini aç.',
-    touch: 'Bir filonun yanına git ve Konuş düğmesine bas ya da Diplomasi düğmesine bas.',
+    title: 'Elçiyle konuş: {target}',
+    story: 'Her tür düşman değil. Savaşmadığın bir tür sana elçi filosu gönderdi: barış, ticaret ya da ittifak senin seçimine bağlı. Seçimlerin ilişkileri kalıcı olarak değiştirir.',
+    hint: 'Elçi filosu yanına geliyor (beyaz bayraklı, ateş etmez): I ile konuş ve bir seçim yap. İstersen O ile Diplomasi panelini de açabilirsin.',
+    touch: 'Elçi filosu yanına geliyor: Konuş düğmesine bas ve bir seçim yap.',
   },
   {
     id: 'border',

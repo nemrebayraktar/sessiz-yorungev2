@@ -590,3 +590,10 @@ Testler:
 - Test: `scripts/e2e-v46.mjs`, `tests/unit/cozunurluk.test.ts`.
 - **Fare tuşu:** fareyi göster/gizle artık **Alt** (Mac'te Option), her yerde (harita, pencereler, görev kartı); V her zaman sessiz süzülme (çakışma kalktı). Kısa eğitim kartı brifing/okuma kartı açıkken Enter'ı almaz (v35'teki "brifing Enter ile kapanmıyor" hatası).
 - **Dolu üste K:** ekip bırakılamazsa üstteki askerler (komutan dahil) ekibe katılır; yeni karakola ekip tavan kadar girer.
+
+### Aşama 42 (v37): elçi, kubbesiz kokpit, inen gemide boş koltuk, bekleyen filo
+- **20. adım "Elçiyle konuş":** adım başlayınca savaşta olmadığın bir ırk (tercihen bu sistemin sahibi ya da komşu) elçi filosu gönderir (`spawnEnvoy`, `Fleet.envoy`). Herkesle savaştaysan komşu ırk ateşkes ister (ilişki gergine çıkar). Elçi ateş etmez, sana gelir, sen konuşana dek bekler (çekilmez); vurulursa/kaybolursa 20 sn sonra yenisi gelir. I ile konuşunca adım biter.
+- **Kubbe yok:** bütün ırk gemilerinde pilotun kafasının üstündeki cam kubbe/halka kalktı; geminin kendi kanopisi gizlenir, pilot açık kokpitte alçak kavisli bir ön camın arkasında oturur (Marslı: köşeli kabin).
+- **İnen gemi:** çıkarma gemisi yere değince pilot da iner, koltuk boş kalır; sağ kalanlar binince koltuk dolar ve gemi öyle kalkar. Mürettebatın hepsi ölürse sahipsiz gemi infilak eder (+3 maden).
+- **Bekleyen filo:** sen yerdeyken gezegenin üstünde öylece duran düşman filosu ~8 sn içinde iner (asker indirir) ya da havadan saldırır; eskiden ancak sen ateş edince harekete geçiyordu.
+- Test: `scripts/e2e-v47.mjs`.

@@ -29,7 +29,8 @@ const prox = await S(() => window.__sessiz.seatKind('proxima'))
 console.log('seat mars', JSON.stringify(mars), 'proxima', JSON.stringify(prox))
 if (!mars.cab || mars.domes || mars.rims >= prox.rims) errors.push('Mars ship still has the bubble dome')
 if (!mars.pilot) errors.push('Mars ship lost its pilot')
-if (!prox.domes) errors.push('other races lost their canopy')
+// v37: hiçbir ırkta kafanın üstünde kubbe (top) yok.
+if (prox.domes || prox.canopyShown) errors.push('other races still have a bubble over the pilot')
 
 // 2) Hız: yer birlikleri oyuncunun yürüyüşüne yakın (en az %60), istilacı koşucu oyuncudan hızlı değil.
 const pace = await S(() => window.__sessiz.paceInfo())
