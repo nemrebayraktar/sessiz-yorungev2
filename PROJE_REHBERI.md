@@ -580,3 +580,13 @@ Testler:
 - `npm run build && npm run test:e2e` — uçtan uca testlerin hepsi (v7…), sırayla, tarayıcı çökmesinde en çok 3 deneme, özet `test-results/ozet.json`. `npm run test:e2e -- hizli` kısa set; `npm run test:e2e -- 44 45` seçili sürümler.
 - Dil: TypeScript kalır (tarayıcı + Three.js için en uygunu; Roblox taşımasında kural modülleri Luau'ya çevrilir).
 - Yedek: v34'ün tek dosyalı hali GitHub'da `yedek-v34-dal` dalında (v33: `yedek-v33-dal`). Geri dönmek için: `git checkout yedek-v34-dal`.
+
+### Aşama 41 (v36): keskin görüntü, hızlı ve akıllı askerler, üs tavanı, Marslı kabini
+- **Görüntü pikselleşmesi:** otomatik çözünürlük (`game/cozunurluk.ts`, birim testli) kalabalık sahnede düşüyor ama geri çıkmak için 69+ fps istiyordu; 60 Hz ekranda hiç geri çıkmadığı için oyun bir süre sonra pikselleşip öyle kalıyordu. Artık ~6 sn rahat (≥50 fps) karede geri çıkar; en düşük çözünürlük tabanın %60'ı ve en az 0,8.
+- **Asker hızı:** yer birliklerinin hızları ~2,1 katı (oyuncu 9,5; yancı 8,8, işçi 9, koruyucu 6,1, nişancı 6,7; koşucu istilacı 9 ile oyuncudan hızlı değil).
+- **Asker zekâsı:** hedef seçiminde yaralıyı bitirme, şu an vuranı ve uzaktan atanı önceleme; nişancı/tükürük dibine geleneden geri çekilip mesafe korur; canı %30'un altına düşen savunmacı çekirdeğe çekilir, orada toparlanıp savaşa döner.
+- **Üs tavanı:** tavan = seviye tablosu × taret × gezegen çarpanı (zenginlik × büyüklük; büyüklük artık ×0,6…×1,6). Bütün asker eklemeleri `addPop` üzerinden: tavanı aşan senin askerinse üssün yanında kampa (en çok 30), başka ırkınsa evine döner; dolu üsse dönen ekipten sığmayan seninle kalır. Üs satırında "Nüfus x/y (büyük gezegen, sv5) · dolu". Geliştirici "Üssüne +20 asker" de tavana uyar (eskiden tavanı aşıp sonra kaybolan askerler buydu).
+- **Marslı gemi:** pilot kubbesi (balon) ve halka yerine köşeli zırhlı kabin: yan duvarlar, alçak arka plaka, eğik ön cam, düz tavan camı; pilot görünür.
+- Test: `scripts/e2e-v46.mjs`, `tests/unit/cozunurluk.test.ts`.
+- **Fare tuşu:** fareyi göster/gizle artık **Alt** (Mac'te Option), her yerde (harita, pencereler, görev kartı); V her zaman sessiz süzülme (çakışma kalktı). Kısa eğitim kartı brifing/okuma kartı açıkken Enter'ı almaz (v35'teki "brifing Enter ile kapanmıyor" hatası).
+- **Dolu üste K:** ekip bırakılamazsa üstteki askerler (komutan dahil) ekibe katılır; yeni karakola ekip tavan kadar girer.

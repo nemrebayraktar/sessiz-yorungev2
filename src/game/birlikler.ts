@@ -362,7 +362,7 @@ export const birliklerMethods = {
     if (conqueror && conqueror !== this.originId) {
       const surv = this.units.filter((u) => u.alive && u.invader && u.faction === conqueror && !u.brawl).length
       const home = surv ? this.nearestOwn(conqueror, c.universe) : null
-      if (home) home.pop += surv
+      if (home) this.addPop(home, surv)
     }
     if (wasMine) this.clearGround()
     else {
@@ -751,8 +751,10 @@ export const birliklerMethods = {
             if (!coreDir || this.arc(v.dir, coreDir, R) > 20) sight = 0
           }
         }
-        if (d < sight && d < best) {
-          best = d
+        // Akıllı hedef: yaralıyı bitir, şu an vuranı ve uzaktan atanı önce seç (görüş menzili gerçek uzaklıkla).
+        const score = d * (0.55 + 0.45 * (v.hull / Math.max(1, v.hullMax))) - (v.attack > 0 ? 1.5 : 0) - (v.spec.reach > 6 ? 1 : 0)
+        if (d < sight && score < best) {
+          best = score
           kind = 'unit'
           enemy = v
           target = v.dir
@@ -870,7 +872,23 @@ export const birliklerMethods = {
       const gap = this.arc(u.dir, target, R)
       const hold = u.spec.reach * 0.8 + radius + u.spec.radius
       const reach = u.spec.reach + radius + u.spec.radius
-      if (gap > hold) {
+      // Yaralı savunmacı (can < %30) çekirdeğe çekilir ve orada toparlanır; sonra savaşa döner.
+      const ownDef = !u.invader && !u.squad && !u.brawl && c && c.owner === u.faction && coreDir && u.kind !== 'worker'
+      if (ownDef && coreDir && u.hull < u.hullMax * 0.3 && (kind === 'unit' || kind === 'player') && this.arc(u.dir, coreDir, R) > 5) {
+        this.slideToward(u.dir, coreDir, u.spec.speed * dt, R)
+        this.blockDir(u.dir, planet, u.spec.radius)
+        u.root.position.copy(planet.pos).addScaledVector(u.dir, R + 1.05)
+        if (this.animNow(u)) this.stepRig(u.rig, u.spec.speed, false, 0)
+        continue
+      }
+      if (ownDef && coreDir && u.hull < u.hullMax && this.arc(u.dir, coreDir, R) < 7) u.hull = Math.min(u.hullMax, u.hull + u.hullMax * 0.04 * dt)
+      // Uzaktan atan (nişancı, tükürük) dibine gelenden geri çekilip mesafe korur.
+      const ranged = u.spec.reach > 6 && (kind === 'unit' || kind === 'player')
+      if (ranged && gap < u.spec.reach * 0.45) {
+        vO2.copy(u.dir).multiplyScalar(2).sub(target).normalize()
+        this.slideToward(u.dir, vO2, u.spec.speed * 0.8 * dt, R)
+        moving = true
+      } else if (gap > hold) {
         this.slideToward(u.dir, target, u.spec.speed * dt, R)
         moving = true
       }
@@ -1218,26 +1236,32 @@ export const birliklerMethods = {
       this.toast(ground.length ? `Ekibin seninle (${ground.length}). Bir gezegene in, yerlilere ve düşman üssüne saldırsınlar.` : 'Ekip toplamak için kendi üssünün çekirdeğine yaklaş (K).')
       return
     }
-    if (ground.length) {
-      for (const u of ground) {
+    // Üs doluysa K ekibi bırakmaz: üstteki askerlerden (komutan dahil) ekibe katar.
+    const baseRoom = Math.max(0, Math.floor(this.capOf(c) - c.pop))
+    if (ground.length && baseRoom > 0) {
+      // Üs tavanı kadarı garnizona girer; sığmayan seninle kalır.
+      const room = baseRoom
+      const go = ground.slice(0, room)
+      for (const u of go) {
         u.squad = false
         u.colonyId = c.planetId
         u.goal = null
       }
-      c.pop += ground.length
-      this.toast(`Ekip koloniye döndü. Nüfus ${Math.floor(c.pop)}.`)
+      c.pop += go.length
+      const left = ground.length - go.length
+      this.toast(left ? `Üs dolu (${this.capOf(c)} kişi): ${go.length} kişi garnizona girdi, ${left} kişi seninle kaldı. Üssü geliştir (B).` : `Ekip koloniye döndü. Nüfus ${Math.floor(c.pop)}/${this.capOf(c)}.`)
       return
     }
     const pool = this.units.filter((u) => u.alive && !u.invader && !u.squad && u.colonyId === c.planetId && u.faction === this.originId && u.kind !== 'worker')
     if (pool.length < 2) {
-      this.toast('Ekip için üste en az 2 yerleşimci olmalı. Üssü yükselt, nüfus artsın.')
+      this.toast(ground.length ? `Üs dolu (${this.capOf(c)} kişi) ve ekibe katılacak asker yok: ekibin seninle (${ground.length}).` : 'Ekip için üste en az 2 yerleşimci olmalı. Üssü yükselt, nüfus artsın.')
       return
     }
     const heroes = pool.filter((u) => isHero(u.kind)).slice(0, SQUAD_HEROES)
     const cmd = pool.filter((u) => u.kind === 'commander')
     const minions = pool.filter((u) => !isHero(u.kind) && u.kind !== 'commander')
     // Kışla (üs sv2+) ekip sınırını 2 artırır; komutan sınıra sayılmaz.
-    const limit = Math.min(this.squadWant ?? this.crewCap(), this.crewCap())
+    const limit = Math.min(this.squadWant ?? this.crewCap(), this.crewCap()) - ground.length
     const room = Math.min(limit, pool.length - 1 - cmd.length)
     const pick = [...cmd, ...[...heroes, ...minions].slice(0, Math.max(0, room))]
     for (const u of pick) {
@@ -1254,7 +1278,8 @@ export const birliklerMethods = {
 
   /** Yerdeki ekip yeni kurulan karakola katılır; katılan sayısını döndürür. */
   joinSquad(this: Game, c: Colony) {
-    const crew = this.units.filter((u) => u.alive && u.squad)
+    const all = this.units.filter((u) => u.alive && u.squad)
+    const crew = all.slice(0, Math.max(0, Math.floor(this.capOf(c) - c.pop)))
     for (const u of crew) {
       u.squad = false
       u.colonyId = c.planetId
@@ -1351,7 +1376,7 @@ export const birliklerMethods = {
     // Kendi türünün üssü varsa oraya sığınırlar.
     const c = this.colonies[planet.def.id]
     if (c && c.owner === faction && !this.mine(c)) {
-      c.pop += live
+      this.addPop(c, live)
       this.feed('⬇', `${live} ${factionName(faction)} mürettebatı ${planet.def.name} üssüne düştü`, 'info')
       return live
     }

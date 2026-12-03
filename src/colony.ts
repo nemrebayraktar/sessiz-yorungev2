@@ -62,19 +62,20 @@ export type InvaderSpec = {
   cool: number
 }
 
+// Hızlar oyuncunun yürüyüşüne yakın (oyuncu ~9,5): gezegende bir yerden bir yere gitmek uzun sürmez.
 export const INVADER: Record<InvaderKind, InvaderSpec> = {
-  runner: { name: 'Koşucu', hull: 14, speed: 5.6, dmg: 4, reach: 2.3, radius: 0.7, scale: 1, color: 0x7be07a, style: 'hop', score: 8, cool: 0.9 },
-  brute: { name: 'Kaba', hull: 52, speed: 2.7, dmg: 11, reach: 3.2, radius: 1.35, scale: 1.2, color: 0xd0508e, style: 'purple', score: 20, cool: 1.5 },
-  spitter: { name: 'Tükürük', hull: 22, speed: 3.2, dmg: 5, reach: 15, radius: 0.9, scale: 1.0, color: 0x5fb4ee, style: 'shadow', score: 14, cool: 1.8 },
-  queen: { name: 'Kovan Ana', hull: 260, speed: 2.1, dmg: 20, reach: 4.4, radius: 2.1, scale: 2.2, color: 0xe8b04a, style: 'purple', score: 120, cool: 1.8 },
+  runner: { name: 'Koşucu', hull: 14, speed: 9.0, dmg: 4, reach: 2.3, radius: 0.7, scale: 1, color: 0x7be07a, style: 'hop', score: 8, cool: 0.9 },
+  brute: { name: 'Kaba', hull: 52, speed: 5.7, dmg: 11, reach: 3.2, radius: 1.35, scale: 1.2, color: 0xd0508e, style: 'purple', score: 20, cool: 1.5 },
+  spitter: { name: 'Tükürük', hull: 22, speed: 6.7, dmg: 5, reach: 15, radius: 0.9, scale: 1.0, color: 0x5fb4ee, style: 'shadow', score: 14, cool: 1.8 },
+  queen: { name: 'Kovan Ana', hull: 260, speed: 4.4, dmg: 20, reach: 4.4, radius: 2.1, scale: 2.2, color: 0xe8b04a, style: 'purple', score: 120, cool: 1.8 },
 }
 
 export const SETTLER: Record<SettlerKind, InvaderSpec> = {
-  settler: { name: 'Yancı', hull: 18, speed: 4.2, dmg: 3, reach: 2.2, radius: 0.65, scale: 1, color: 0xfff1c4, style: 'walk', score: 0, cool: 0.9 },
-  archer: { name: 'Nişancı', hull: 20, speed: 3.2, dmg: 4, reach: 14, radius: 0.8, scale: 1, color: 0xbfe8ff, style: 'walk', score: 0, cool: 1.3 },
-  guard: { name: 'Koruyucu', hull: 70, speed: 2.9, dmg: 10, reach: 3, radius: 1.15, scale: 1.3, color: 0xffd27a, style: 'walk', score: 0, cool: 1.2 },
-  commander: { name: 'Komutan', hull: 160, speed: 3.3, dmg: 16, reach: 3.4, radius: 1.3, scale: 1.45, color: 0xffd27a, style: 'walk', score: 0, cool: 1.0 },
-  worker: { name: 'İşçi', hull: 16, speed: 4.4, dmg: 2, reach: 2, radius: 0.6, scale: 0.95, color: 0xffb43a, style: 'walk', score: 0, cool: 1.1 },
+  settler: { name: 'Yancı', hull: 18, speed: 8.8, dmg: 3, reach: 2.2, radius: 0.65, scale: 1, color: 0xfff1c4, style: 'walk', score: 0, cool: 0.9 },
+  archer: { name: 'Nişancı', hull: 20, speed: 6.7, dmg: 4, reach: 14, radius: 0.8, scale: 1, color: 0xbfe8ff, style: 'walk', score: 0, cool: 1.3 },
+  guard: { name: 'Koruyucu', hull: 70, speed: 6.1, dmg: 10, reach: 3, radius: 1.15, scale: 1.3, color: 0xffd27a, style: 'walk', score: 0, cool: 1.2 },
+  commander: { name: 'Komutan', hull: 160, speed: 6.9, dmg: 16, reach: 3.4, radius: 1.3, scale: 1.45, color: 0xffd27a, style: 'walk', score: 0, cool: 1.0 },
+  worker: { name: 'İşçi', hull: 16, speed: 9.0, dmg: 2, reach: 2, radius: 0.6, scale: 0.95, color: 0xffb43a, style: 'walk', score: 0, cool: 1.1 },
 }
 
 /* ---------- Ekonomi ve ordu (B turu) ---------- */

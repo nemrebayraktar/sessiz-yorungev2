@@ -908,7 +908,9 @@ export const eslikMethods = {
     const d = Game.districtOf(c.level)
     const houses = d.filter((b) => b.kind === 'ev').length
     const extra = [c.level >= 2 ? 'Kışla +2 ekip' : '', c.level >= 3 ? 'Atölye −%15 parça' : '', c.level >= 4 ? 'Gözcü +%25 menzil' : ''].filter(Boolean).join(' · ')
-    this.domSet('base-line', `${line} · Nüfus ${Math.floor(c.pop)}/${cap} · Taret ${c.turrets.length}/${turretSlots(c.level)}${store} · ${houses} ev${extra ? ' · ' + extra : ''}`)
+    const mul = this.planetCapMul(c.planetId, c.universe)
+    const sizeWord = mul >= 1.3 ? 'büyük gezegen' : mul <= 0.85 ? 'küçük gezegen' : 'orta gezegen'
+    this.domSet('base-line', `${line} · Nüfus ${Math.floor(c.pop)}/${cap} (${sizeWord}, sv${c.level})${c.pop >= cap ? ' · dolu' : ''} · Taret ${c.turrets.length}/${turretSlots(c.level)}${store} · ${houses} ev${extra ? ' · ' + extra : ''}`)
   },
 
   /* ---------- Botlar: diğer türlerin üsleri ---------- */

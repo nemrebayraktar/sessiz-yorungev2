@@ -3,7 +3,7 @@ import { Game } from '../game'
 import { MeshStandardMaterial, Mesh, Quaternion, Vector3 } from 'three'
 import { type Rig } from '../meshes'
 import { ORIGINS, UNIVERSES, WEAPONS, homeSystem, type OriginId, type UniId, type WeaponId } from '../origins'
-import { coreHullMax, popGrowth, settlerCap, isHero, POSTURES, type Posture, postureOrder, TRAIN_COST, TRAIN_TIME, WORKER_RATE, type TurretKind, type Colony, type ColonyOrder, type SquadOrder, type SettlerKind, type Unit } from '../colony'
+import { SETTLER, INVADER, coreHullMax, popGrowth, settlerCap, isHero, POSTURES, type Posture, postureOrder, TRAIN_COST, TRAIN_TIME, WORKER_RATE, type TurretKind, type Colony, type ColonyOrder, type SquadOrder, type SettlerKind, type Unit } from '../colony'
 import { buildCreature } from '../creatures'
 import { CHARACTER } from '../races'
 import { readGame } from '../savegame'
@@ -175,6 +175,7 @@ export const testkancalariMethods = {
         origin: game.originId,
         universe: game.universeId,
         silent: game.silent,
+        cursorToggles: game.cursorToggleN,
         stunned: game.enemies.filter((e) => e.alive && e.stun > 0).length,
         well: game.wellLife,
         enemyWells: game.enemyWells.filter((well) => well.alive).length,
@@ -561,14 +562,27 @@ export const testkancalariMethods = {
         return game.requestLoan(f as OriginId, me, troops, need, foe)?.id ?? null
       },
       devRacePop: (f: string, n: number) => {
-        for (const c of Object.values(game.colonies)) if (c.owner === f && !c.tutorialPost) c.pop = Math.max(1, c.pop + n)
+        // Üs tavanını (gezegen büyüklüğü × seviye) aşmaz.
+        for (const c of Object.values(game.colonies)) if (c.owner === f && !c.tutorialPost) {
+          if (n > 0) game.addPop(c, n)
+          else c.pop = Math.max(1, c.pop + n)
+        }
         return game.freeTroops(f as OriginId)
+      },
+      /** Üs tavanı ayrıntısı: gezegen büyüklük çarpanı, seviye, tavan, nüfus, kamp. */
+      capMul: (id: string, sys: string) => game.planetCapMul(id, sys as UniId),
+      capInfo: (id: string) => {
+        const c = game.colonies[id]
+        if (!c) return null
+        const def = UNIVERSES[c.universe]?.planets.find((p) => p.id === id)
+        return { cap: game.capOf(c), pop: c.pop, level: c.level, mul: game.planetCapMul(id, c.universe), radius: def?.radius ?? 0, mine: game.mine(c), camp: game.stranded.filter((s) => s.planetId === id).reduce((a, s) => a + s.crew.length, 0) }
       },
       devMyPop: (n: number) => {
         const mine = Object.values(game.colonies).filter((c) => game.mine(c))
         const here = mine.find((c) => game.standingOn(c.planetId)) ?? mine.find((c) => game.isHomeBase(c)) ?? mine[0]
         if (!here) return 0
-        here.pop = Math.max(1, here.pop + n)
+        if (n > 0) game.addPop(here, n)
+        else here.pop = Math.max(1, here.pop + n)
         return here.pop
       },
       devSquad: (n: number) => {
@@ -746,6 +760,74 @@ export const testkancalariMethods = {
           out[o.id] = count(v.root)
           v.root.traverse((x) => (x as Mesh).geometry?.dispose())
         }
+        return out
+      },
+      /** Pilot yeri: kabin mi kubbe mi (yarım küre cam + halka). */
+      seatKind: (kind: string) => {
+        const v = game.raceShipVisual(kind as OriginId)
+        const seat = v.root.getObjectByName('pilot-seat')
+        let domes = 0
+        let rims = 0
+        seat?.traverse((o) => {
+          const g = (o as Mesh).geometry as { type?: string; parameters?: { thetaLength?: number } } | undefined
+          if (g?.type === 'SphereGeometry' && (g.parameters?.thetaLength ?? 0) < 3) domes++
+          if (g?.type === 'TorusGeometry' && o.parent === seat) rims++
+        })
+        const out = { cab: Boolean(seat?.getObjectByName('cab')), domes, rims, pilot: Boolean(seat?.getObjectByName('pilot-lod')) }
+        v.root.traverse((x) => (x as Mesh).geometry?.dispose())
+        return out
+      },
+      /** Yer birliklerinin hızı ve oyuncunun yürüyüş hızı. */
+      paceInfo: () => ({ player: 9.5, settler: SETTLER.settler.speed, worker: SETTLER.worker.speed, guard: SETTLER.guard.speed, archer: SETTLER.archer.speed, runner: INVADER.runner.speed, brute: INVADER.brute.speed }),
+      /** Gerçek döngüde yürüyüş: kendi üssünde bir işçi yatağa gider; t saniyede aldığı yol. */
+      walkProbe: (secs: number) => {
+        const planet = game.footPlanet
+        const c = game.colonyHere()
+        if (!planet || !c) return null
+        const R = planet.def.radius
+        // Çekirdekten 40 birim uzakta yük taşıyan bir işçi: çekirdeğe yürür.
+        const core = game.worldDir(c.dir, planet, new Vector3())
+        const w = game.makeUnit('worker', c.owner, false, c, planet, game.offsetDir(core, 1.1, 40, R, new Vector3()))
+        w.job = 'back'
+        w.carry = 'ore'
+        const start = w.dir.clone()
+        let dist = 0
+        let prev = w.dir.clone()
+        const n = Math.round(secs * 60)
+        for (let i = 0; i < n; i++) {
+          game.clockT += 1 / 60
+          game.updatePlanets(1 / 60)
+          game.updateFoot(1 / 60)
+          dist += game.arc(prev, w.dir, R)
+          prev.copy(w.dir)
+        }
+        return { dist, perSec: dist / secs, from: game.arc(start, w.dir, R) }
+      },
+      /** Yaralı savunmacı çekirdeğe çekilir: kendi üssünde, çekirdekten gap uzakta canı %20 bir savunmacı ve yanında
+       *  bir istilacı; t sn sonra çekirdeğe uzaklık ve can. */
+      retreatProbe: (gap: number, secs: number) => {
+        const planet = game.footPlanet
+        const c = game.colonyHere()
+        if (!planet || !c) return null
+        const core = game.worldDir(c.dir, planet, new Vector3())
+        const R = planet.def.radius
+        const dir = game.offsetDir(core, 0.3, gap, R, new Vector3())
+        const d = game.makeUnit('guard', c.owner, false, c, planet, dir)
+        d.hull = d.hullMax * 0.2
+        const foeDir = game.offsetDir(dir, 2, 3, R, new Vector3())
+        const foe = game.makeUnit('brute', 'mars' === c.owner ? 'proxima' : 'mars', true, c, planet, foeDir)
+        foe.hull = 9999
+        foe.hullMax = 9999
+        foe.spec = { ...foe.spec, dmg: 0 }
+        const n = Math.round(secs * 60)
+        let minGap = 999
+        for (let i = 0; i < n; i++) {
+          game.updateUnits(planet, c, 1 / 60)
+          minGap = Math.min(minGap, game.arc(d.dir, core, R))
+        }
+        const out = { start: gap, end: game.arc(d.dir, core, R), minGap, hullFrac: d.hull / d.hullMax, alive: d.alive }
+        foe.alive = false
+        foe.root.removeFromParent()
         return out
       },
       escortPilots: () =>
@@ -1496,7 +1578,7 @@ export const testkancalariMethods = {
           escorts: game.escorts.length,
           escortGap: game.escorts.length ? Math.round(Math.max(...game.escorts.map((e) => e.position.distanceTo(game.pos)))) : 0,
           invader: ground.some((u) => u.invader),
-          colony: c ? { owner: c.owner, mine: game.mine(c), pop: c.pop, hull: c.hull, besieged: Boolean(c.besieged), turrets: c.turrets.filter((t) => t.alive).length, units: game.units.filter((u) => u.alive && u.colonyId === c.planetId && !u.invader).length } : null,
+          colony: c ? { owner: c.owner, mine: game.mine(c), pop: c.pop, cap: game.capOf(c), hull: c.hull, besieged: Boolean(c.besieged), turrets: c.turrets.filter((t) => t.alive).length, units: game.units.filter((u) => u.alive && u.colonyId === c.planetId && !u.invader).length } : null,
           locals: game.locals.filter((l) => l.alive).length,
           ready: document.body.classList.contains('squad-ready'),
           chip: document.getElementById('squad-flag')?.textContent ?? '',
@@ -2077,6 +2159,11 @@ export const testkancalariMethods = {
         game.skipRender = on
       },
       gpuInfo: () => ({ ...game.renderer.info.memory, programs: game.renderer.info.programs?.length ?? 0 }),
+      sceneCount: () => {
+        let n = 0
+        game.scene.traverse(() => n++)
+        return { objects: n, units: game.units.length, alive: game.units.filter((u) => u.alive).length, locals: game.locals.length }
+      },
       selLook: (which: 'cherub' | 'gariban' | 'boss' | null) => {
         if (game.selOverride) game.selOverride.root.removeFromParent()
         game.selOverride = which ? buildCreature(which === 'cherub' ? CHERUB_LOOK : which === 'boss' ? GARIBAN_BOSS_LOOK : GARIBAN_LOOK) : null

@@ -177,7 +177,8 @@ await page.waitForFunction(() => window.__sessiz.snap().universe === 'alpha' && 
 await S(() => window.__sessiz.setRelTo('alpha', -60))
 const ln = await S(() => window.__sessiz.launchNow())
 console.log('launch', ln)
-if (!(ln.added >= 1)) errors.push(`no fleet launched from a colony ${JSON.stringify(ln)}`)
+// Alpha üssü filosunu daha önce kaldırmış olabilir (hangar boşalır): o ırkın filosu havadaysa yeterli.
+if (!(ln.added >= 1) && !ln.factions.includes('alpha')) errors.push(`no fleet launched from a colony ${JSON.stringify(ln)}`)
 if (ln.factions.includes('') && ln.factions.every((f) => f === '')) errors.push('launched fleets have no race')
 
 // 7b) Düşen mürettebat: gezegene yakın vurulan geminin içindekiler yüzeye yarı canla düşer; uzayda ölür.

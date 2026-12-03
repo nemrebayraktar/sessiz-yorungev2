@@ -32,6 +32,7 @@ import { eslikMethods } from './game/eslik'
 import { irklarMethods } from './game/irklar'
 import { karasavasiMethods } from './game/karasavasi'
 import { testkancalariMethods } from './game/testkancalari'
+import { adaptResolution } from './game/cozunurluk'
 
 // Game'in metotları konu konu src/game/*.ts dosyalarındadır; burada sınıfın alanları, yapıcısı ve çekirdek döngüsü durur.
 export class Game {
@@ -42,7 +43,7 @@ export class Game {
   ending = false
   snapCamera = true
   pr = Math.min(window.devicePixelRatio || 1, 1.5)
-  readonly prMax = Math.min(window.devicePixelRatio || 1, 1.5)
+  prMax = Math.min(window.devicePixelRatio || 1, 1.5)
   fastRun = 0
   slow = 0
   clockT = 0
@@ -506,22 +507,7 @@ export class Game {
       const dt = Math.min(0.05, (now - last) / 1000)
       last = now
       this.fps = this.fps * 0.92 + (dt > 0 ? 1 / dt : 60) * 0.08
-      if (dt > 0.022) this.slow++
-      else this.slow = Math.max(0, this.slow - 1)
-      // Otomatik çözünürlük: kalabalık savaşta kare süresi uzarsa çözünürlük kademeli düşer, rahatlayınca geri çıkar.
-      if (this.slow > 40 && this.pr > 0.62) {
-        this.pr = Math.max(0.6, this.pr - 0.15)
-        this.applySize()
-        this.slow = -240
-        this.fastRun = 0
-      }
-      if (dt < 0.0145) this.fastRun++
-      else this.fastRun = 0
-      if (this.fastRun > 900 && this.pr < this.prMax - 0.01) {
-        this.pr = Math.min(this.prMax, this.pr + 0.15)
-        this.applySize()
-        this.fastRun = 0
-      }
+      if (adaptResolution(this, dt)) this.applySize()
       this.tick(dt)
       requestAnimationFrame(frame)
     }
@@ -633,12 +619,14 @@ export class Game {
   }
   /** Pencere açıkken V: fareyi göster/gizle (kilitliyse bırakır, serbestse geri kilitler). */
   cursorFree = false
+  cursorToggleN = 0
   toggleCursor() {
+    this.cursorToggleN++
     const locked = Boolean(document.pointerLockElement)
     if (locked) {
       this.input.exitLock()
       this.cursorFree = true
-      this.toast('Fare açık: tıklayıp seç. Bitince V ile gizle.')
+      this.toast('Fare açık: tıklayıp seç. Bitince yine Alt ile gizle.')
     } else {
       this.input.requestLock()
       this.cursorFree = false
@@ -647,18 +635,19 @@ export class Game {
   }
   handleGlobalKeys() {
     // Kısa eğitim kartı: Enter kapatır; 45 sn sonra kendiliğinden kapanır (V'yi sessiz süzülmeden almaz).
+    // Brifing ya da okuma kartı açıkken Enter onlarındır: kart beklemede kalır (süresi de işlemez).
     const tut = document.getElementById('mini-tut')
-    if (tut && !tut.classList.contains('hidden')) {
+    if (tut && !tut.classList.contains('hidden') && !this.briefing && !this.readingOpen() && !this.encounter) {
       this.miniTutT += 1 / 60
       if (this.input.pressed('Enter') || this.miniTutT > 45) {
         this.input.consume('Enter')
         this.closeMiniTut()
       }
     }
-    // Pencere kapandıktan sonra fare hâlâ açıksa V önce fareyi gizler (sessiz süzülme ikinci basışta).
-    const freeLeft = this.cursorFree && !document.pointerLockElement && !this.touchy()
-    if (this.input.pressed('KeyV') && (this.cursorPanelOpen() || freeLeft) && (this.mode === 'map' || this.mode === 'combat')) {
-      this.input.consume('KeyV')
+    // Alt (Mac'te Option): fareyi göster/gizle — harita, diplomasi, emirler, görev kartı için. V hep sessiz süzülmedir.
+    if ((this.input.pressed('AltLeft') || this.input.pressed('AltRight')) && (this.mode === 'map' || this.mode === 'combat') && !this.touchy()) {
+      this.input.consume('AltLeft')
+      this.input.consume('AltRight')
       this.toggleCursor()
     }
     // M: harita (aç/kapat); Shift+M: sesi kapat/aç.

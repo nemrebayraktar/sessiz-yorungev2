@@ -3,7 +3,7 @@ import { Game } from '../game'
 import { AdditiveBlending, Box3, BoxGeometry, Color, DoubleSide, Group, Matrix4, CylinderGeometry, MeshStandardMaterial, OctahedronGeometry, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, SphereGeometry, Sprite, TorusGeometry, SpriteMaterial, Vector3 } from 'three'
 import { buildDwelling, buildBar, buildCuteAlien, paintBar, paintLabel, type Rig, buildTurret } from '../meshes'
 import { ORIGINS, UNIVERSES, homeSystem, type OriginId, type PlanetDef, type UniId } from '../origins'
-import { BASE_COST_HOME, CORE_RADIUS, CORE_REACH, FIRST_WAVE_DELAY, OUTPOST_COST, TURRET_HULL, TURRET_RADIUS, coreHullMax, settlerCap, isHero, POSTURES, TRAIN_COST, TRAIN_TIME, type TurretKind, turretLvlMul, COMMANDER_COST, COMMANDER_TIME, type Colony, type ColonyOrder, type SquadOrder, COLONY_ORDERS, SQUAD_ORDERS, type Turret, type Unit } from '../colony'
+import { SETTLER, BASE_COST_HOME, CORE_RADIUS, CORE_REACH, FIRST_WAVE_DELAY, OUTPOST_COST, TURRET_HULL, TURRET_RADIUS, coreHullMax, settlerCap, isHero, POSTURES, TRAIN_COST, TRAIN_TIME, type TurretKind, turretLvlMul, COMMANDER_COST, COMMANDER_TIME, type Colony, type ColonyOrder, type SquadOrder, COLONY_ORDERS, SQUAD_ORDERS, type Turret, type Unit } from '../colony'
 import { FEET, buildCreature, buildMinion } from '../creatures'
 import { buildLandmark, planetLook, spinLandmark } from '../planets'
 import { factionName, footTrait, originLook } from '../species'
@@ -641,8 +641,29 @@ export const yayaMethods = {
     if (!def) return 1
     const b = planetLook(def, system).biome
     const rich = b === 'earth' || b === 'ocean' || b === 'forest' ? 1.35 : b === 'ice' || b === 'lava' || b === 'dark' ? 0.8 : b === 'dwarf' ? 0.7 : 1
-    const size = clamp(def.radius / (90 * PLANET_SIZE), 0.75, 1.3)
+    // Büyük gezegen daha çok asker barındırır (küçük ×0,6 … dev ×1,6).
+    const size = clamp(def.radius / (90 * PLANET_SIZE), 0.6, 1.6)
     return rich * size
+  },
+
+  /** Üsse asker ekler, tavanı (gezegen büyüklüğü × üs seviyesi) aşmaz. Sığmayan senin askerinse üssün
+   * yanında kamp kurar (silinmez); başka ırkın askeriyse evine döner. Eklenen sayıyı döndürür. */
+  addPop(this: Game, c: Colony, n: number) {
+    const CAMP_MAX = 30
+    if (n <= 0) return 0
+    const room = Math.max(0, this.capOf(c) - c.pop)
+    const put = Math.min(n, room)
+    c.pop += put
+    const over = Math.round(n - put)
+    if (over > 0 && this.mine(c)) {
+      // Kamp da sınırlı (CAMP_MAX): daha fazlası gelmez, sana söylenir.
+      const inCamp = this.stranded.filter((s) => s.planetId === c.planetId).reduce((a, s) => a + s.crew.length, 0)
+      const toCamp = Math.max(0, Math.min(over, CAMP_MAX - inCamp))
+      if (toCamp) this.stranded.push({ planetId: c.planetId, universe: c.universe, dir: c.dir.clone(), crew: Array.from({ length: toCamp }, () => ({ kind: 'settler' as const, hull: SETTLER.settler.hull, hullMax: SETTLER.settler.hull })) })
+      const turned = over - toCamp
+      this.toast(`${c.planetName} dolu (${this.capOf(c)} kişi, ${c.level}. seviye üs): ${toCamp ? `${toCamp} kişi üssün yanında kampta bekliyor` : 'kamp da dolu'}${turned ? `, ${turned} kişi alınamadı` : ''}. Üssü geliştir ya da ekibine al.`)
+    }
+    return put
   },
 
   capOf(this: Game, c: Colony) {
@@ -1402,6 +1423,7 @@ declare module '../game' {
     colonyBonus(): number;
     hostileToPlayer(faction: string): boolean;
     planetCapMul(planetId: string, system: UniId): number;
+    addPop(c: Colony, n: number): number;
     capOf(c: Colony): number;
     scoutFaction(): OriginId;
     spawnScout(): Fleet;

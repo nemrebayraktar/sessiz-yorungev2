@@ -95,7 +95,10 @@ else {
   if (!(await S(() => window.__sessiz.foundBase()))) errors.push('foundBase failed on wild planet')
   const i4 = await info()
   console.log('founded', i4)
-  if (i4.ground !== 0 || !(i4.colony && i4.colony.units >= crew)) errors.push(`squad did not join outpost ${JSON.stringify(i4)}`)
+  // v36: ekip yeni karakola tavanı kadar katılır (gezegen büyüklüğü × seviye); sığmayan seninle kalır.
+  if (!i4.colony || i4.colony.pop > i4.colony.cap + 1e-6) errors.push(`outpost over its cap ${JSON.stringify(i4)}`)
+  else if (i4.ground > 0 && Math.floor(i4.colony.pop) < Math.floor(i4.colony.cap)) errors.push(`squad did not join outpost up to its cap ${JSON.stringify(i4)}`)
+  else if (i4.ground > crew) errors.push('squad grew')
   // 5) Yeniden topla ve düşman üssüne baskın.
   await S(() => window.__sessiz.toCore())
   await S(() => window.__sessiz.stepGround(30))

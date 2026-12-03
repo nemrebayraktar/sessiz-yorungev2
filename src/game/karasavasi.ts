@@ -239,7 +239,7 @@ export const karasavasiMethods = {
       if (planet && this.layer === 'foot' && this.footPlanet === planet && this.hostileToPlayer(s.by)) {
         this.followDown(planet, { faction: s.by, n: s.ships, crew: s.troops, threat: 0.9 + (this.tierMul(s.by) - 1) * 1.5 })
         this.toast(`${factionName(s.by)}, müttefiki ${factionName(c.owner)} için geldi: ${s.troops} asker!`)
-      } else c.pop += s.troops
+      } else this.addPop(c, s.troops)
       if (this.knownRace(s.by)) this.feed('🤝', `${factionName(s.by)} müttefiki ${factionName(c.owner)}'in ${c.planetName} üssüne ${s.troops} asker yolladı`, 'info')
       return this.dropSortie(s)
     }
@@ -283,7 +283,7 @@ export const karasavasiMethods = {
   },
 
   joinGarrison(this: Game, s: Sortie, c: Colony) {
-    c.pop += s.troops
+    this.addPop(c, s.troops)
     c.ships = this.shipsOf(c) + s.ships
     // Bu üsse kaçan filonun peşindekiler artık üsse baskın yapar.
     for (const o of this.sorties) {

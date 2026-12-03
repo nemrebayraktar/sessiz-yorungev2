@@ -1560,6 +1560,9 @@ function farPilot(kind: string, h: number) {
   return g
 }
 
+/** Kubbe yerine köşeli kabinli ırklar. */
+const CAB = new Set(['mars'])
+
 export function addPilotSeat(root: Group, kind: string) {
   const [x, y, z, h] = SEAT[kind] ?? SEAT.earth
   const seat = new Group()
@@ -1612,6 +1615,37 @@ export function addPilotSeat(root: Group, kind: string) {
     px = canopy.position.x
     py = canopy.position.y + h * 0.06
     pz = canopy.position.z
+  } else if (CAB.has(kind)) {
+    // Marslı: köşeli zırhlı kabin (yan duvarlar, arka plaka, eğik ön cam, düz tavan camı); balon kubbe yok.
+    const armor = new MeshStandardMaterial({ color: 0x7a3628, metalness: 0.55, roughness: 0.5 })
+    const trim = new MeshStandardMaterial({ color: 0x2a120c, metalness: 0.6, roughness: 0.55 })
+    const pane = new MeshStandardMaterial({ color: 0xbfd4e4, metalness: 0.3, roughness: 0.05, transparent: true, opacity: 0.16, depthWrite: false })
+    const cab = new Group()
+    cab.name = 'cab'
+    for (const sd of [1, -1]) {
+      const wall = new Mesh(new BoxGeometry(h * 0.08, h * 0.5, h * 1.15), armor)
+      wall.position.set(sd * h * 0.44, -h * 0.12, h * 0.02)
+      const post = new Mesh(new BoxGeometry(h * 0.07, h * 0.07, h * 0.75), trim)
+      post.position.set(sd * h * 0.42, h * 0.36, -h * 0.02)
+      const pillar = new Mesh(new BoxGeometry(h * 0.07, h * 0.6, h * 0.07), trim)
+      pillar.position.set(sd * h * 0.42, h * 0.08, -h * 0.5)
+      pillar.rotation.x = -0.55
+      cab.add(wall, post, pillar)
+    }
+    // Alçak arka plaka: arkadan bakınca pilotun başı görünür.
+    const backWall = new Mesh(new BoxGeometry(h * 0.92, h * 0.42, h * 0.08), armor)
+    backWall.position.set(0, -h * 0.15, h * 0.56)
+    const roof = new Mesh(new BoxGeometry(h * 0.8, h * 0.02, h * 0.72), pane)
+    roof.position.set(0, h * 0.37, -h * 0.02)
+    roof.renderOrder = 3
+    const shield = new Mesh(new BoxGeometry(h * 0.8, h * 0.62, h * 0.02), pane)
+    shield.position.set(0, h * 0.08, -h * 0.52)
+    shield.rotation.x = -0.55
+    shield.renderOrder = 3
+    const lip = new Mesh(new BoxGeometry(h * 0.92, h * 0.05, h * 0.06), new MeshBasicMaterial({ color: 0xff7a2a }))
+    lip.position.set(0, -h * 0.2, -h * 0.66)
+    cab.add(backWall, roof, shield, lip)
+    seat.add(cab)
   } else {
     const dome = new Mesh(new SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), glass)
     dome.scale.set(h * 0.56, h * 0.76, h * 0.78)
@@ -1619,11 +1653,13 @@ export function addPilotSeat(root: Group, kind: string) {
     dome.renderOrder = 3
     seat.add(dome)
   }
-  const rim = new Mesh(new TorusGeometry(1, 0.05, 6, 32), new MeshStandardMaterial({ color: tint, metalness: 0.7, roughness: 0.3, emissive: tint, emissiveIntensity: 0.35 }))
-  rim.rotation.x = Math.PI / 2
-  rim.scale.set(h * 0.57, h * 0.79, h * 0.57)
-  rim.position.y = -h * 0.06
-  seat.add(rim)
+  if (!CAB.has(kind)) {
+    const rim = new Mesh(new TorusGeometry(1, 0.05, 6, 32), new MeshStandardMaterial({ color: tint, metalness: 0.7, roughness: 0.3, emissive: tint, emissiveIntensity: 0.35 }))
+    rim.rotation.x = Math.PI / 2
+    rim.scale.set(h * 0.57, h * 0.79, h * 0.57)
+    rim.position.y = -h * 0.06
+    seat.add(rim)
+  }
   seat.position.set(px, py, pz)
   root.add(seat)
   return seat

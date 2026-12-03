@@ -1,5 +1,7 @@
 const BLOCK = new Set([
   'Space',
+  'AltLeft',
+  'AltRight',
   'ArrowUp',
   'ArrowDown',
   'ArrowLeft',

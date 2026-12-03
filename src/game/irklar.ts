@@ -608,6 +608,7 @@ export const irklarMethods = {
       k.note = 'varacak üs kalmadı'
       return
     }
+    // Ödünç askerler misafirdir: tavanı aşabilir, süre bitince geri dönerler.
     c.pop += s.troops
     k.troops = s.troops
     k.state = 'active'
